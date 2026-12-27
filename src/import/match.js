@@ -20,7 +20,7 @@ export const BETWEEN = 5, MINIMUM = 1000;
 /**
  * choices: por fila, lo que ha cambiado la persona: { on, what, apart }. apart separa la fila de lo que se le había emparejado.
  * what: '' | 'c:<categoría>' | 'r:<categoría>' (devolución) | 't:<cuenta>' (dinero entre cuentas propias).
- * Un archivo con varias cuentas añade a cada fila lo que dice de ella: pair (su categoría), hint (la de la familia que le corresponde), own (es dinero entre cuentas propias) y to (en cuál está la otra mitad).
+ * Un archivo con varias cuentas añade a cada fila lo que dice de ella: pair (su categoría), hint (la de la familia que le corresponde), own (es dinero entre cuentas propias) y to (en cuál está la otra mitad). Una captura añade near: la cuenta propia que se llama así, o null.
  * Si la cuenta está desactivada (aside), se guarda su historial sin más: no se le buscan pagos previstos ni le afectan los meses cerrados, y en las demás cuentas no se añade nada.
  * Cada fila sale con state: 'skip' | 'known' | 'fill' (ya está, pero le falta la categoría que trae el archivo) | 'join' | 'expected' | 'pair' | 'new'.
  */
@@ -51,7 +51,7 @@ export function planImport(model, { statement, accountId, investmentId = null, c
     }
   }
   // Con ese nombre, en esta cuenta, siempre ha sido dinero hacia la misma cuenta. Una regla de la familia manda más.
-  const own = aside ? null : ownBook(data), ruled = r => book.rules.some(x => plain(said(r)).includes(x.find)), usual = r => { const id = own && !r.own && !r.invest && !ruled(r) && own.place(accountId, r.amount, realPayee(r)); return id && !isOff(data.accounts.find(a => a.id === id)) ? id : null; };
+  const own = aside ? null : ownBook(data), ruled = r => book.rules.some(x => plain(said(r)).includes(x.find)), usual = r => { const id = own && (!r.own || 'near' in r) && !r.invest && !ruled(r) && (own.place(accountId, r.amount, realPayee(r)) ?? r.near); return id && !isOff(data.accounts.find(a => a.id === id)) ? id : null; };
   // Si el saldo de esa cuenta ya se comprobó con el banco después, añadirle la otra parte lo descuadraría: se decide a mano.
   const checked = (id, date) => data.balanceChecks?.some(c => c.accountId === id && c.date >= date), adds = r => { const id = usual(r); return id && !checked(id, r.date) ? id : null; };
   // 3. Lo mismo con signo contrario en otra cuenta propia: es una transferencia, no un ingreso y un gasto.
@@ -73,7 +73,7 @@ export function planImport(model, { statement, accountId, investmentId = null, c
     base.settled = Boolean(has) || base.state === 'pair' || hit?.target.type === 'transfer';
     if (base.state === 'new') {
       const to = base.what.startsWith('t:') && data.accounts.find(a => a.id === base.what.slice(2)); if (aside && (row.own || row.invest) && !base.what) base.alone = true; else if (row.invest && !base.what) base.problem = 'Elige a qué cuenta de inversión va';
-      if (!aside && row.own && !base.what && choice.what === undefined) base.problem = 'Según el archivo, es dinero entre vuestras cuentas. Elige la otra cuenta o, si no lo es, una categoría';
+      if (!aside && row.own && !base.what && choice.what === undefined) base.problem = `${'near' in row ? 'Parece' : 'Según el archivo, es'} dinero entre vuestras cuentas. Elige la otra cuenta o, si no lo es, una categoría`;
       // La otra cuenta empieza después, y su saldo inicial ya cuenta con este dinero, o está desactivada, o lo está esta. Se anota solo aquí, sin ser ingreso ni gasto.
       if (to && (to.openingDate > row.date || isOff(to) || aside)) base.before = to;
       if (!aside && closed(row.date)) { const p = periodOf(periods, row.date); base.moved = periods.find(x => !x.closed && x.from > row.date); base.reason = `${p.name} está cerrado. Si lo marcas, contará para ${base.moved.name.toLowerCase()}`; }

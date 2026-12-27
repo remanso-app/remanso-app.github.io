@@ -15,6 +15,13 @@ async function prepare(file) {
 }
 async function readCode(file) { try { if (!('BarcodeDetector' in self)) return null; const image = await createImageBitmap(file), found = await new self.BarcodeDetector({ formats: ['qr_code'] }).detect(image); image.close(); return found.map(x => x.rawValue).find(t => t.startsWith('V0;')) ?? null; } catch { return null; } }
 
+/** Abre el lector de texto. progress recibe el avance, de 0 a 1. Quien lo abre lo cierra con terminate(). */
+export async function openReader(progress) {
+  if (!WebAssembly.validate(SIMD)) throw new AppError('Este dispositivo no puede leer texto en imágenes.');
+  const { createWorker } = (await import(`${HOME}tesseract.esm.min.js`)).default;
+  return createWorker('deu', 1, { workerPath: `${HOME}worker.min.js`, corePath: `${HOME}tesseract-core-simd-lstm.wasm.js`, langPath: HOME.replace(/\/$/, ''), workerBlobURL: false, cacheMethod: 'none', logger: m => { if (m.status === 'recognizing text') progress(m.progress); } });
+}
+
 /** Con menos palabras claras, lo que falla es la foto; con más, es que el recibo no dice el total o la fecha de una forma conocida. */
 const ENOUGH = 10;
 /** tell(texto) avisa del progreso. Devuelve { amount, date, merchant, sure, legible } con null o vacío en lo que no se lea claro. */
@@ -23,8 +30,7 @@ export async function scanReceipt(file, today, tell) {
   tell('Preparando el lector…'); if (!WebAssembly.validate(SIMD)) throw new AppError('Este dispositivo no puede leer recibos. Escribe el importe a mano.');
   const [photo, qr] = await Promise.all([prepare(file), readCode(file)]); let worker = null, doing = '', said = '', clear = 0;
   try {
-    const { createWorker } = (await import(`${HOME}tesseract.esm.min.js`)).default;
-    worker = await createWorker('deu', 1, { workerPath: `${HOME}worker.min.js`, corePath: `${HOME}tesseract-core-simd-lstm.wasm.js`, langPath: HOME.replace(/\/$/, ''), workerBlobURL: false, cacheMethod: 'none', logger: m => { if (m.status !== 'recognizing text') return; const part = Math.floor(m.progress * 4) * 25, now = part ? `${doing} ${part} %` : doing; if (now !== said) tell(said = now); } });
+    worker = await openReader(p => { const part = Math.floor(p * 4) * 25, now = part ? `${doing} ${part} %` : doing; if (now !== said) tell(said = now); });
     // Se buscan las palabras sueltas y se juntan después en renglones, porque el papel casi nunca está plano. Primero con el papel blanqueado, que aguanta sombras y tinta gastada; si el total no queda confirmado, se lee otra vez la foto tal cual, con el contraste calculado por zonas.
     const read = async (says, blur, even, method) => {
       doing = says; await worker.setParameters({ tessedit_pageseg_mode: '11', thresholding_method: method }); const { blocks } = (await worker.recognize(photo.paint(blur, even), {}, { blocks: true })).data;

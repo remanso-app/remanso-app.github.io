@@ -181,9 +181,9 @@ export const FORMS = {
     draft: () => ({}),
     save(s, f) { const ids = f.getAll('wrong'); if (!ids.length) throw new AppError('Marca los gastos que quieres pasar.'); return { changes: moveExpenses(s.model, ids, f.get('accountId')), message: ids.length === 1 ? '1 gasto cambiado de cuenta' : `${ids.length} gastos cambiados de cuenta` }; }
   },
-  /** Un PDF llegado con «Compartir» puede ser un recibo o un extracto. */
+  /** Un PDF llegado con «Compartir» puede ser un recibo o un extracto, y una captura, un recibo o una lista de movimientos. shots: cuántas capturas han llegado. */
   shared: {
-    open: (s, { file, batch, more = 0 }) => html`<h2 id="dlg-t">¿Qué es este PDF?</h2><p class="dim full">${[batch, file.name].filter(Boolean).join(', ')}</p><div class="acts below">${button('Un recibo', 'shared-receipt', {}, 'btn main')}${button('Un extracto del banco', 'shared-statement')}</div>${more > 0 && html`<p>${button(`Son ${more + 1} extractos: guardarlos en Drive`, 'shared-archive')}</p>`}<p>${button('Descartar', 'close', {}, 'link')}</p>`,
+    open: (s, { file, batch, more = 0, shots = 0 }) => shots ? html`<h2 id="dlg-t">¿Qué hay en ${shots > 1 ? 'estas capturas' : 'esta captura'}?</h2><p class="dim full">${shots > 1 ? `${shots} capturas` : file.name}</p><div class="acts below">${button('Los movimientos de una cuenta', 'shared-shots', {}, 'btn main')}${button(shots > 1 ? 'Recibos, uno a uno' : 'Un recibo', 'shared-receipt')}</div><p>${button('Descartar', 'close', {}, 'link')}</p>` : html`<h2 id="dlg-t">¿Qué es este PDF?</h2><p class="dim full">${[batch, file.name].filter(Boolean).join(', ')}</p><div class="acts below">${button('Un recibo', 'shared-receipt', {}, 'btn main')}${button('Un extracto del banco', 'shared-statement')}</div>${more > 0 && html`<p>${button(`Son ${more + 1} extractos: guardarlos en Drive`, 'shared-archive')}</p>`}<p>${button('Descartar', 'close', {}, 'link')}</p>`,
     draft: () => ({})
   },
   /** Los extractos guardados de una cuenta y un mes. */

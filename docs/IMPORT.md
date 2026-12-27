@@ -58,6 +58,19 @@ La correspondencia se guarda en un registro de `ImportProfiles` sin cuenta, con 
 - **Repartidos.** De un movimiento repartido en varias categorías cuenta el original, que es lo que pone el banco.
 - **Saldo.** El de cada fila no es el de ese momento, así que no sirve para comprobar los movimientos. Sí se usa el último, que es el que tenía la cuenta al hacer el archivo.
 
+## Capturas de una lista de movimientos
+
+Sirven para un primer apunte cuando otra app enseña los movimientos pero no deja exportarlos. Se eligen en Importar, «Elegir capturas», o llegan con «Compartir». Se leen en el dispositivo y no se guardan.
+
+- **De cada fila** (`src/import/shots.js`): el día, de la barra que tiene encima o de lo fijo de arriba; el nombre, que puede venir cortado; el importe; la categoría en alemán, y si es un pago fijo. No traen IBAN ni concepto.
+- **Signo.** Lo verde entra y lo demás sale. Si el signo leído dice otra cosa, la fila queda sin marcar.
+- **Dudas.** Cada importe se lee dos veces, y el día se comprueba con el de la semana. Lo que no coincide se avisa y no se marca. Una fila cortada por el borde se descarta; una sin importe legible se dice.
+- **Varias capturas** se juntan en cualquier orden. Lo último de una y lo primero de la siguiente se reconoce como lo mismo, sin perder dos movimientos iguales del mismo día.
+- **Saldo.** El de arriba es el que había al terminar ese día. Con dos capturas de días distintos se comprueba que las filas explican la diferencia y, si no, se dice entre qué días falta algo.
+- **Cuenta.** La elige la persona, porque la captura no lo dice; solo se propone si ya tiene esos mismos movimientos.
+- **Entre cuentas propias** (`src/usecases/shots.js`): lo que la captura marca como tal, el ahorro y la inversión, y lo que lleva el nombre de alguien de la familia. Se propone la otra cuenta si ya se eligió antes para ese nombre o si solo una se llama así; si no, se pregunta y no se guarda como gasto ni como ingreso.
+- **Repetir capturas** o importar después el extracto no duplica nada: valen las reglas de siempre.
+
 ## Asignación automática de categoría
 
 Sirve igual al importar, al anotar a mano y para lo que ya está guardado. La hace `src/import/classify.js`, en el dispositivo, por este orden:
@@ -121,7 +134,7 @@ En Android, con la app instalada desde Chrome, «Compartir» en la galería o en
 
 1. Android entrega el archivo a `sw.js`, que lo deja en una caja de la caché del navegador, porque al abrirse la app todavía no hay sesión.
 2. La entrada avisa de lo que espera y permite descartarlo.
-3. Con la sesión y el documento abiertos, la app lo saca, vacía la caja y abre el formulario ya leído. Con varios, los abre de uno en uno. Un PDF puede ser un recibo o un extracto: lo pregunta. Un CSV o un Excel va a la revisión de importación.
+3. Con la sesión y el documento abiertos, la app lo saca, vacía la caja y abre el formulario ya leído. Con varios, los abre de uno en uno. Un PDF puede ser un recibo o un extracto, y una captura de pantalla, un recibo o una lista de movimientos: lo pregunta. Un CSV o un Excel va a la revisión de importación.
 
 Nada se guarda en la hoja sin pulsar «Guardar». Lo que nadie abre se borra al abrir la app pasado un día. Se admiten 10 archivos de hasta 25 MB cada vez.
 

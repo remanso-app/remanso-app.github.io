@@ -1,6 +1,8 @@
 // Archivos llegados con «Compartir» de Android. El trabajador de la app (sw.js) los deja en esta caja, y aquí se sacan y se borran.
 const BOX = 'finanzas-recibido', KEEP = 24 * 3600 * 1000;
 const kindOf = (type, name) => /^image\//.test(type) || /\.(jpe?g|png|webp|heic)$/i.test(name) ? 'photo' : type === 'application/pdf' || /\.pdf$/i.test(name) ? 'pdf' : /csv|excel|spreadsheet/.test(type) || /\.(csv|xlsx?|txt)$/i.test(name) ? 'table' : null;
+/** ¿Es una captura de pantalla? La cámara no hace fotos en PNG. */
+export const isShot = ({ type, name }) => /^image\//.test(type) && (type === 'image/png' || /screen|captura|bildschirm/i.test(name));
 const ORDER = ['photo', 'pdf', 'table'];
 
 /** Lo que espera a que alguien lo abra. Lo de hace más de un día se borra. */
