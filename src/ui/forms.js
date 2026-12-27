@@ -34,6 +34,8 @@ import { asideEffect, dependents, heirs, setAside } from '../usecases/aside.js';
 import { ICONS, iconsFor, proposeIcons, setIcons } from '../usecases/icons.js';
 import { splitIcon, withIcon } from '../domain/icons.js';
 import { plain } from '../import/values.js';
+import { ibanOf, showIban } from '../domain/iban.js';
+import { saveIban } from '../usecases/ibans.js';
 
 export const ACCOUNT_TYPES = { bank: 'Cuenta bancaria', savings: 'Cuenta de ahorro', cash: 'Efectivo', investment: 'Inversión', other: 'Otra posición' };
 export const options = (list, value) => list.map(([k, t]) => html`<option value="${k}" ${k === (value ?? '') ? 'selected' : ''}>${t}</option>`);
@@ -200,9 +202,9 @@ export const FORMS = {
     save: (s, f) => ({ changes: orderAccounts(s.model, [...f.getAll('order'), ...s.accounts.map(a => a.id).filter(id => !f.getAll('order').includes(id))]), message: 'Cuentas ordenadas' })
   },
   account: {
-    open: (s, { a }) => form(a ? 'Editar cuenta' : 'Añadir cuenta', html`${field('Nombre', 'name', html`maxlength="80" required value="${a?.name ?? ''}"`)}${select('Tipo', 'type', Object.entries(ACCOUNT_TYPES), a?.type ?? 'bank')}<div class="pair">${amountField('Saldo inicial (€)', 'openingBalance', a?.openingBalance)}${field('Fecha del saldo', 'openingDate', html`type="date" required value="${a?.openingDate ?? s.model.today}"`)}</div><p class="dim">El saldo que tenía al empezar ese día. Los movimientos se anotan desde entonces.</p>${check('liquid', 'Se puede usar al momento', !a || a.liquid)}${a && html`<p>${button('Ya no usamos esta cuenta: desactivarla', 'set-aside', { id: a.id }, 'link')}</p>`}`, 'Guardar cuenta', a && button('Borrar', 'delete-account', { id: a.id }, 'btn neg')),
+    open: (s, { a }) => form(a ? 'Editar cuenta' : 'Añadir cuenta', html`${field('Nombre', 'name', html`maxlength="80" required value="${a?.name ?? ''}"`)}${select('Tipo', 'type', Object.entries(ACCOUNT_TYPES), a?.type ?? 'bank')}<div class="pair">${amountField('Saldo inicial (€)', 'openingBalance', a?.openingBalance)}${field('Fecha del saldo', 'openingDate', html`type="date" required value="${a?.openingDate ?? s.model.today}"`)}</div><p class="dim">El saldo que tenía al empezar ese día. Los movimientos se anotan desde entonces.</p>${field('IBAN (opcional)', 'iban', html`maxlength="42" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${a ? showIban(ibanOf(s.config, a.id)) : ''}"`)}<p class="dim">Con él, la app sabe cuándo el dinero pasa de una cuenta vuestra a otra. Se guarda con vuestros datos, en vuestro documento de Google.</p>${check('liquid', 'Se puede usar al momento', !a || a.liquid)}${a && html`<p>${button('Ya no usamos esta cuenta: desactivarla', 'set-aside', { id: a.id }, 'link')}</p>`}`, 'Guardar cuenta', a && button('Borrar', 'delete-account', { id: a.id }, 'btn neg')),
     draft: (s, { a }) => a ? { id: a.id, version: a.version } : { id: newId() },
-    save: (s, f, d) => ({ changes: saveAccount(s.model, { ...d, name: text(f, 'name'), type: f.get('type'), openingBalance: cents(f, 'openingBalance'), openingDate: f.get('openingDate'), currency: 'EUR', liquid: f.has('liquid'), status: 'active' }), message: 'Cuenta guardada' })
+    save: (s, f, d) => ({ changes: [...saveAccount(s.model, { ...d, name: text(f, 'name'), type: f.get('type'), openingBalance: cents(f, 'openingBalance'), openingDate: f.get('openingDate'), currency: 'EUR', liquid: f.has('liquid'), status: 'active' }), ...saveIban(s.model, d.id, f.get('iban'))], message: 'Cuenta guardada' })
   },
   /** Desactivar una cuenta: cómo quedarán las cifras y qué pasa con lo que aún se cobra o se paga en ella. */
   'account-menu': {

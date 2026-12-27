@@ -3,6 +3,7 @@ import { newId } from '../data/schema.js';
 import { AppError } from '../data/errors.js';
 import { periodOf } from '../domain/periods.js';
 import { formatDate } from '../domain/dates.js';
+import { otherTail, ownTails } from '../domain/iban.js';
 import { formatMoney } from '../domain/money.js';
 import { alike } from '../import/classify.js';
 import { BETWEEN, days, MINIMUM, soundsLikeTransfer } from '../import/match.js';
@@ -31,11 +32,11 @@ const notOwn = key => `no-traspaso:${key}`.slice(0, 60);
  * left: parejas que se dejaron sin unir otra vez. later: parejas en meses cerrados.
  */
 export function likelyPairs(model, people = []) {
-  const { data } = model, reserved = new Set(data.reserveMovements.filter(m => m.kind === 'use').map(m => m.transactionId)), names = new Map(data.accounts.map(a => [a.id, a.name])), into = new Map(), found = [], old = [], off = offAccounts(data), book = ownBook(data), who = t => t.merchant || t.description;
+  const { data } = model, reserved = new Set(data.reserveMovements.filter(m => m.kind === 'use').map(m => m.transactionId)), names = new Map(data.accounts.map(a => [a.id, a.name])), into = new Map(), tails = ownTails(data), toldTo = t => { const id = tails.get(otherTail(t.notes)); return id && id !== t.accountId ? id : null; }, found = [], old = [], off = offAccounts(data), book = ownBook(data), who = t => t.merchant || t.description;
   const list = data.transactions.filter(t => free(t) && !reserved.has(t.id)), family = t => isPerson(who(t), people) || book.known(who(t)); for (const t of list) if (t.amount > 0) into.set(t.amount, [...(into.get(t.amount) || []), t]);
   for (const out of list) for (const t of (out.amount < 0 && into.get(-out.amount)) || []) {
     if (t.accountId === out.accountId || (off.has(t.accountId) && off.has(out.accountId)) || (t.type === 'adjustment' && out.type === 'adjustment') || gap(out, t) > SURE) continue;
-    const sure = soundsLikeTransfer(said(out)) || soundsLikeTransfer(said(t)) || alike(said(out), said(t)) || alike(said(out), names.get(t.accountId)) || alike(said(t), names.get(out.accountId)) || people.some(n => alike(said(out), n) || alike(said(t), n)) || family(out) || family(t);
+    const sure = toldTo(out) === t.accountId || toldTo(t) === out.accountId || soundsLikeTransfer(said(out)) || soundsLikeTransfer(said(t)) || alike(said(out), said(t)) || alike(said(out), names.get(t.accountId)) || alike(said(t), names.get(out.accountId)) || people.some(n => alike(said(out), n) || alike(said(t), n)) || family(out) || family(t);
     if (sure || (gap(out, t) <= BETWEEN && t.amount >= MINIMUM && !off.has(t.accountId) && !off.has(out.accountId))) (!(apartKey(out, t) in data.config) ? found : data.config[apartKey(out, t)] === SURELY ? [] : old).push({ out, into: t, sure, score: gap(out, t) + (sure ? 0 : 20) });
   }
   // Lo que la app añadió en la otra cuenta para completar un traspaso, cuando el banco también lo trae.
@@ -46,19 +47,19 @@ export function likelyPairs(model, people = []) {
   const best = all => all.sort((a, b) => a.score - b.score).filter(p => ids(p).every(id => !used.has(id)) && ids(p).every(id => used.add(id))), all = best(found), byDate = (a, b) => (b.out ?? b.real).bankDate.localeCompare((a.out ?? a.real).bankDate), open = all.filter(p => !shut(p)).sort(byDate);
   const groups = new Map(), left = best(old).filter(p => !shut(p)).sort(byDate); left.flatMap(ids).forEach(id => used.delete(id));
   // Sin la otra parte solo se mira lo que viene del banco: su texto dice quién es.
-  for (const t of list) if (t.importBatchId && t.type !== 'adjustment' && !used.has(t.id) && !off.has(t.accountId) && !t.incomeRuleId && !t.recurringExpenseId && !closed(model, t) && (family(t) || saysOwn(said(t)))) {
+  for (const t of list) if (t.importBatchId && t.type !== 'adjustment' && !used.has(t.id) && !off.has(t.accountId) && !t.incomeRuleId && !t.recurringExpenseId && !closed(model, t) && (toldTo(t) || family(t) || saysOwn(said(t)))) {
     const key = ownKey(t.accountId, t.amount, who(t)) || `${t.accountId}:${t.amount < 0 ? '-' : '+'}:`, g = groups.get(key) ?? { key, accountId: t.accountId, name: who(t), list: [], total: 0 }; if (notOwn(key) in data.config) continue; g.list.push(t); g.total += t.amount; groups.set(key, g);
   }
   const usable = id => { const a = data.accounts.find(x => x.id === id); return a?.status === 'active' ? id : null; }, checked = (id, date) => data.balanceChecks.some(c => c.accountId === id && c.date >= date);
   // Si el saldo de la otra cuenta ya se comprobó con el banco después, añadirle algo lo descuadraría: no se propone.
-  for (const g of groups.values()) { g.list.sort((a, b) => b.bankDate.localeCompare(a.bankDate)); g.name = who(g.list[0]); const to = usable(book.place(g.accountId, g.total, g.name)); g.to = to && !checked(to, g.list.at(-1).bankDate) ? to : null; g.places = placesFor(model, g, book, used); }
+  for (const g of groups.values()) { g.list.sort((a, b) => b.bankDate.localeCompare(a.bankDate)); g.name = who(g.list[0]); const told = new Set(g.list.map(toldTo)), sent = told.size === 1 ? [...told][0] : null, to = usable(sent ?? book.place(g.accountId, g.total, g.name)); g.to = to && !checked(to, g.list.at(-1).bankDate) ? to : null; g.places = placesFor(model, g, book, used, sent); }
   return { pairs: open.filter(p => p.out), doubles: open.filter(p => p.extra), groups: [...groups.values()].sort((a, b) => b.list.length - a.list.length), left, later: all.filter(shut).length };
 }
 /** A qué cuentas pudo ir un grupo. Pesa más lo que ya se decidió con ese nombre; después, que allí haya importes iguales sin unir, y que el texto nombre la cuenta. */
-function placesFor(model, g, book, used) {
+function placesFor(model, g, book, used, sent) {
   const accounts = model.data.accounts.filter(a => a.status === 'active' && a.id !== g.accountId), { here, all } = book.times(g.accountId, g.total, g.name), equal = new Map(), free = new Set();
   for (const t of g.list) for (const id of new Set(otherSides(model, t).filter(x => gap(x, t) <= DOUBLE && !used.has(x.id) && !free.has(x.id) && free.add(x.id)).map(x => x.accountId))) equal.set(id, (equal.get(id) ?? 0) + 1);
-  const reason = a => here.get(a.id) ? ['before', here.get(a.id), 4000] : equal.get(a.id) ? ['equal', equal.get(a.id), 3000] : alike(said(g.list[0]), a.name) ? ['named', 0, 2000] : all.get(a.id) ? ['elsewhere', all.get(a.id), 1000] : accounts.length === 1 ? ['only', 0, 1] : [null, 0, 0];
+  const reason = a => a.id === sent ? ['number', 0, 5000] : here.get(a.id) ? ['before', here.get(a.id), 4000] : equal.get(a.id) ? ['equal', equal.get(a.id), 3000] : alike(said(g.list[0]), a.name) ? ['named', 0, 2000] : all.get(a.id) ? ['elsewhere', all.get(a.id), 1000] : accounts.length === 1 ? ['only', 0, 1] : [null, 0, 0];
   return accounts.map(a => { const [why, n, weight] = reason(a); return { id: a.id, why, n, weight: weight + n }; }).sort((a, b) => b.weight - a.weight).map(({ id, why, n }) => ({ id, why, n }));
 }
 /** Movimientos de otras cuentas que pueden ser la otra parte de este, del más próximo al más lejano. */

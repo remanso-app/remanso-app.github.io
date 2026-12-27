@@ -4,6 +4,7 @@ import { alike } from '../import/classify.js';
 import { isIncomePair, isLoosePair, translate } from '../import/translate.js';
 import { fold } from '../import/gathered.js';
 import { addDays } from '../domain/dates.js';
+import { ownTails } from '../domain/iban.js';
 import { offAccounts } from '../domain/aside.js';
 import { canSpend } from './misplaced.js';
 import { modelAfter } from './starting.js';
@@ -17,8 +18,7 @@ const index = model => { const m = new Map(); for (const t of model.data.transac
 
 /** Cuenta propuesta para cada una del archivo: la que se eligió antes, la del mismo IBAN, la que ya tiene esos movimientos o la que se llama igual. Vacío si no se sabe. all: buscar también la de las que se eligió no traer. */
 export function proposeAccounts(model, accounts, { all = false } = {}) {
-  const list = model.data.accounts.filter(canSpend), off = offAccounts(model.data), ids = new Set(list.map(a => a.id)), saved = stored(model).accounts, byIban = new Map(), have = index(model), out = new Map(), taken = new Set(), set = (key, id) => { out.set(key, id); if (id !== SKIP) taken.add(id); };
-  for (const p of model.data.importProfiles) try { const { iban } = JSON.parse(p.settings || '{}'); if (iban && ids.has(p.accountId)) byIban.set(iban, p.accountId); } catch { /* no dice nada */ }
+  const list = model.data.accounts.filter(canSpend), off = offAccounts(model.data), ids = new Set(list.map(a => a.id)), saved = stored(model).accounts, byIban = new Map([...ownTails(model.data)].filter(([, id]) => ids.has(id))), have = index(model), out = new Map(), taken = new Set(), set = (key, id) => { out.set(key, id); if (id !== SKIP) taken.add(id); };
   for (const a of accounts) { const old = saved[a.key], id = (old === SKIP && !all) || ids.has(old) ? old : byIban.get(a.tail); if (id && !taken.has(id)) set(a.key, id); }
   const hits = accounts.filter(a => !out.has(a.key)).flatMap(a => list.map(x => ({ key: a.key, id: x.id, n: new Set(a.statement.rows.filter(r => have.has(`${x.id} ${r.date} ${r.amount}`)).map(r => `${r.date} ${r.amount}`)).size }))).filter(h => h.n >= ENOUGH).sort((a, b) => b.n - a.n);
   for (const h of hits) if (!out.has(h.key) && !taken.has(h.id)) set(h.key, h.id);

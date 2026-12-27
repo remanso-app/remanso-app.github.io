@@ -32,6 +32,13 @@ Los archivos y las fotos se leen en el dispositivo. Solo llega a la hoja lo que 
 
 La persona puede deshacer cualquier emparejamiento con «No es el mismo» o indicar uno que la app no vio. Si dos partes ya se guardaron como gasto e ingreso, se unen después desde la app (ver FINANCIAL_RULES.md).
 
+## Número de la otra cuenta
+
+- **El de las cuentas propias** se escribe al editar cada una (`src/domain/iban.js`, `src/usecases/ibans.js`). Sus cifras de control se comprueban y no se puede repetir en dos cuentas.
+- **El de la otra parte** se guarda al importar, si el archivo lo trae, al final de la nota: «Otra cuenta: 1234567890». Son los 10 últimos caracteres del IBAN. No todos los bancos lo dan, y las capturas nunca.
+- Si es el de una cuenta propia, la fila nueva se propone como traspaso con esa cuenta. Basta con que lo dé uno de los dos bancos.
+- A lo que ya estaba solo se le apunta el número; ni importes, ni tipo, ni categoría cambian, y en un mes cerrado no se toca nada. Si estaba como gasto o ingreso y resulta ser entre cuentas propias, sale en «Revisar traspasos» y lo decide la persona.
+
 ## Traer el historial
 
 Cada cuenta empieza el día de su saldo inicial. Si el extracto trae movimientos anteriores, la pantalla de revisión permite empezar antes (`src/usecases/starting.js`):

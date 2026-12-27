@@ -39,7 +39,7 @@ function decided(s) {
   const n = chosen.size + doubles.length + sent.size; return { n, no, changes: () => [...settlePairs(s.model, pairs, chosen, { doubles, sent, drop }), ...remember(s.model, n)] };
 }
 const effect = (s, changes) => { try { return `${balancesAfter(s, changes)} ${passes(s, changes)}`; } catch (e) { return e.message; } };
-const REASON = { before: n => n === 1 ? 'Otro con este nombre fue a esa cuenta' : `Otros ${n} con este nombre fueron a esa cuenta`, equal: n => n === 1 ? 'Allí hay uno con el mismo importe' : `Allí hay ${n} con los mismos importes`, named: () => 'Su nombre sale en el texto del banco', elsewhere: () => 'Desde otra cuenta, este nombre fue a esa', only: () => 'Es vuestra única otra cuenta' };
+const REASON = { number: () => 'El banco dio su número de cuenta', before: n => n === 1 ? 'Otro con este nombre fue a esa cuenta' : `Otros ${n} con este nombre fueron a esa cuenta`, equal: n => n === 1 ? 'Allí hay uno con el mismo importe' : `Allí hay ${n} con los mismos importes`, named: () => 'Su nombre sale en el texto del banco', elsewhere: () => 'Desde otra cuenta, este nombre fue a esa', only: () => 'Es vuestra única otra cuenta' };
 
 const PARTS = { income: 'Ingresos', expense: 'Gastos', before: 'De cuentas que no estaban en la app', adjusted: 'Ajustes y cambios de valor' };
 const partName = (s, a, p) => `${PARTS[p.key] ?? `${p.key === 'in' ? 'Recibido de' : 'Enviado a'} ${p.other ? `«${nameOf(s, p.other)}»` : 'otra cuenta'}`} (${p.count}${p.added && a.type !== 'investment' ? `, ${p.added} sin confirmar por el banco` : ''})`;

@@ -56,6 +56,7 @@ import { rememberGathered } from './usecases/gathered.js';
 import { importChanges, undoImport } from './usecases/importing.js';
 import { chosenBy, guess, sayable } from './import/classify.js';
 import { scanReceipt } from './ui/scan.js';
+import { forgetIban } from './usecases/ibans.js';
 import { scanShots } from './ui/shots.js';
 import { listen } from './ui/voice.js';
 import { discard, isShot, take, waiting } from './ui/inbox.js';
@@ -205,7 +206,7 @@ const ACTIONS = {
   'order-accounts': () => openForm('order-accounts', {}),
   'move-row': b => { const li = b.closest('li'), up = b.dataset.id === 'up', name = li.querySelector('.what').textContent; if (!shift(li, up)) return; if (!(up ? li.previousElementSibling : li.nextElementSibling)) li.querySelector(`[data-id=${up ? 'down' : 'up'}]`).focus(); $('#order-said').textContent = (`${name}, en el puesto ${[...li.parentElement.children].indexOf(li) + 1}`); },
   balance: b => openForm('balance', { a: s.model.accounts.find(a => a.id === b.dataset.id) }),
-  'delete-account': b => erase('Accounts', b.dataset.id, 'Cuenta borrada'),
+  'delete-account': b => erase('Accounts', b.dataset.id, 'Cuenta borrada', () => forgetIban(s.model, b.dataset.id)),
   rule: b => openForm('rule', { kind: b.dataset.kind, rule: state.data.get(b.dataset.kind === 'income' ? 'IncomeRules' : 'RecurringExpenses', b.dataset.id) }),
   'end-rule': b => confirm('¿Dejar de repetirlo? Lo ya anotado se conserva.') && change(() => endRule(s.model, b.dataset.kind, b.dataset.id), 'Ya no se repetirá'),
   'month-moves': b => openForm('month-moves', { key: b.dataset.kind, id: b.dataset.id || null, index: pagerIndex() }),
@@ -356,7 +357,7 @@ async function busy(fn) {
 }
 const act = (fn, message, moved) => busy(() => store(fn, message, moved));
 const change = (changes, message, moved) => { const seen = viewOf(state.data); return act(() => state.data.commit(ifUnseen(state.data, seen, changes(), 'Otra persona lo ha cambiado mientras tanto. Ya ves lo último: compruébalo y repite.')), message, moved); };
-const erase = (table, id, message) => { const x = state.data.get(table, id); return confirm(`¿Borrar «${x.name}»?`) && change(() => [{ table, op: 'delete', record: x }], message); };
+const erase = (table, id, message, more = () => []) => { const x = state.data.get(table, id); return confirm(`¿Borrar «${x.name}»?`) && change(() => [{ table, op: 'delete', record: x }, ...more()], message); };
 
 /** Lo llegado con «Compartir» espera en el dispositivo hasta que hay sesión, documento y una cuenta donde anotarlo. */
 async function receive() {
@@ -466,7 +467,7 @@ async function savePapers() {
   try { for (const x of list) { arch.progress = `Guardando ${n + 1} de ${list.length}…`; repaper(); await keepPaper(x); n++; prepare(); } } catch (e) { Object.assign(arch, { error: `${n ? `${n === 1 ? '1 guardado' : `${n} guardados`}. ` : ''}${explain(e)}`, folder: e instanceof FolderError ? e.folder : null }); }
   arch.progress = ''; memory.folder = null; if (memory.arch !== arch || !state.data) return; if (!arch.error && !states(s, arch).some(i => !i.done)) memory.arch = null; if (n && !arch.error) say(n === 1 ? '1 extracto guardado en Drive' : `${n} extractos guardados en Drive`); if (view === 'extractos') draw(!memory.arch);
 }
-const said = ({ count, filled }) => [count === 1 ? '1 movimiento guardado' : count > 1 && `${count} movimientos guardados`, filled === 1 ? '1 categoría puesta' : filled > 1 && `${filled} categorías puestas`].filter(Boolean).join(' y ');
+const said = ({ count, filled, numbered }) => [count === 1 ? '1 movimiento guardado' : count > 1 && `${count} movimientos guardados`, filled === 1 ? '1 categoría puesta' : filled > 1 && `${filled} categorías puestas`, numbered && `${numbered === 1 ? '1 número de cuenta apuntado' : `${numbered} números de cuenta apuntados`}`].filter(Boolean).join(', ');
 /** Pasa a la siguiente cuenta del archivo o, si era la última, termina. */
 function nextAccount() {
   const { imp } = memory; imp.from = imp.start.date || imp.from; if (imp.at < imp.queue.length - 1) { imp.at++; openAccount(s, imp); return draw(true); }
@@ -480,7 +481,7 @@ async function saveImport() {
     sent = imp.sent = importChanges(imp.model, imp.plan, { fileName: imp.name, profile: imp.shots ? null : profileOf(s, imp), begin: [...(imp.begin?.changes ?? []), ...(imp.set ? rememberGathered(s.model, imp.who, imp.pairs, imp.format) : [])] });
   }
   const at = periodOf(s.model.periods, imp.statement.to)?.from; await store(() => state.data.get('ImportBatches', sent.batchId) || state.data.commit(sent.changes), said(sent), true);
-  if (imp.set) { imp.saved += sent.count + sent.filled; if (imp.at < imp.queue.length - 1) return nextAccount(); }
+  if (imp.set) { imp.saved += sent.count + sent.filled + sent.numbered; if (imp.at < imp.queue.length - 1) return nextAccount(); }
   if (pdf && !await savePdf(pdf, said(sent), imp)) return;
   Object.assign(memory, { imp: null, lastAccount: imp.accountId, filter: 'todos', query: '' }); const i = s.model.periods.findIndex(p => p.from === at); if (i >= 0 && !imp.aside) setPagerIndex(i); location.hash = !imp.aside ? 'movimientos' : imp.set ? 'cuentas' : `cuenta/${imp.accountId}`;
 }

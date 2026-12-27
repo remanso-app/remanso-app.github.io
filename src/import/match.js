@@ -1,5 +1,6 @@
 // Compara un extracto con lo que ya está anotado. No guarda nada: propone qué hacer con cada fila y la persona decide.
 import { isOff } from '../domain/aside.js';
+import { otherTail } from '../domain/iban.js';
 import { addDays, formatDate } from '../domain/dates.js';
 import { occurrences } from '../domain/recurrence.js';
 import { periodOf } from '../domain/periods.js';
@@ -22,7 +23,7 @@ export const BETWEEN = 5, MINIMUM = 1000;
  * what: '' | 'c:<categoría>' | 'r:<categoría>' (devolución) | 't:<cuenta>' (dinero entre cuentas propias).
  * Un archivo con varias cuentas añade a cada fila lo que dice de ella: pair (su categoría), hint (la de la familia que le corresponde), own (es dinero entre cuentas propias) y to (en cuál está la otra mitad). Una captura añade near: la cuenta propia que se llama así, o null.
  * Si la cuenta está desactivada (aside), se guarda su historial sin más: no se le buscan pagos previstos ni le afectan los meses cerrados, y en las demás cuentas no se añade nada.
- * Cada fila sale con state: 'skip' | 'known' | 'fill' (ya está, pero le falta la categoría que trae el archivo) | 'join' | 'expected' | 'pair' | 'new'.
+ * Cada fila sale con state: 'skip' | 'known' | 'fill' (ya está, pero le falta la categoría que trae el archivo) | 'note' (ya está, y solo se le añade el número de la otra cuenta) | 'join' | 'expected' | 'pair' | 'new'.
  */
 export function planImport(model, { statement, accountId, investmentId = null, choices = new Map(), tails = new Map() }) {
   const { data, today } = model, account = data.accounts.find(a => a.id === accountId), aside = isOff(account), book = buildBook(data), used = new Set(), found = new Map(), rows = statement.rows, periods = [...model.periods, model.next];
@@ -56,7 +57,7 @@ export function planImport(model, { statement, accountId, investmentId = null, c
   const checked = (id, date) => data.balanceChecks?.some(c => c.accountId === id && c.date >= date), adds = r => { const id = usual(r); return id && !checked(id, r.date) ? id : null; };
   // 3. Lo mismo con signo contrario en otra cuenta propia: es una transferencia, no un ingreso y un gasto.
   const paidByReserve = new Set(data.reserveMovements.filter(m => m.kind === 'use').map(m => m.transactionId)), quiet = new Set(data.accounts.filter(isOff).map(a => a.id)), others = index(data.transactions.filter(t => t.accountId !== accountId && t.status === 'posted' && !t.transferId && (['income', 'expense'].includes(t.type) || (t.type === 'adjustment' && t.importBatchId)) && !closed(t.budgetDate) && !paidByReserve.has(t.id)));
-  for (const r of free.filter(open)) if (!r.invest) for (const t of others.get(-r.amount) || []) { const d = Math.abs(days(t.bankDate, r.date)), told = (r.to ?? tails.get(r.iban) ?? usual(r)) === t.accountId, sounds = soundsLikeTransfer(said(r)) || soundsLikeTransfer(t.description);
+  for (const r of free.filter(open)) if (!r.invest) for (const t of others.get(-r.amount) || []) { const d = Math.abs(days(t.bankDate, r.date)), told = (r.to ?? tails.get(r.iban) ?? usual(r)) === t.accountId || tails.get(otherTail(t.notes)) === accountId, sounds = soundsLikeTransfer(said(r)) || soundsLikeTransfer(t.description);
     // En el historial de una cuenta que no se revisa fila a fila, coincidir en importe no basta.
     if (d <= BETWEEN && (told || (Math.abs(r.amount) >= MINIMUM && (r.own || sounds || !(aside || quiet.has(t.accountId)))))) pairs.push([30 + d - (told ? 20 : 0) - (sounds ? 5 : 0), r, 'pair', t]);
   }
@@ -65,7 +66,7 @@ export function planImport(model, { statement, accountId, investmentId = null, c
   const out = rows.map(row => {
     const reason = skip(row), hit = found.get(row.n), choice = choices.get(row.n) ?? {}, base = { row, n: row.n, aside, state: hit?.state ?? 'new', target: hit?.target ?? null, each: row.amount < 0 && sellsAll(realPayee(row)), on: false, what: '', reason: null, problem: null, key: `${row.amount < 0 ? '-' : '+'}${payeeKey(realPayee(row))}` }; if (base.each) base.key += ` ${row.n}`;
     if (reason) return { ...base, state: 'skip', reason, early: !row.skip && early(row) };
-    if (base.state === 'known') { const { type, categoryId, budgetDate } = hit.target, id = row.pair !== undefined && hit.sure && !row.own && !row.to && !categoryId && ['income', 'expense'].includes(type) && !closed(budgetDate) && guess(row, book, type).id, what = choice.what ?? `c:${id}`; return id ? { ...base, state: 'fill', what, on: choice.on ?? what !== '' } : base; }
+    if (base.state === 'known') { const { type, categoryId, budgetDate } = hit.target, id = row.pair !== undefined && hit.sure && !row.own && !row.to && !categoryId && ['income', 'expense'].includes(type) && !closed(budgetDate) && guess(row, book, type).id, what = choice.what ?? `c:${id}`; return id ? { ...base, state: 'fill', what, on: choice.on ?? what !== '' } : row.iban && hit.sure && tails.get(row.iban) !== accountId && !otherTail(hit.target.notes) && !closed(budgetDate) ? { ...base, state: 'note', on: true } : base; }
     const has = hit?.target.categoryId, proposed = has ?? (!row.own && ['income', 'expense', undefined].includes(hit?.target.type) ? category(row) : null), own = !hit && (row.invest ? investmentId : (tails.get(row.iban) !== accountId && tails.get(row.iban)) || row.to || adds(row));
     base.what = (choice.what?.startsWith('e:') ? null : choice.what) ?? (own ? `t:${own}` : proposed ? `${row.amount > 0 && book.kinds.get(proposed) === 'expense' ? 'r' : 'c'}:${proposed}` : '');
     // Se sabe la categoría pero no la subcategoría: se señala para que la elija la persona.

@@ -54,7 +54,7 @@ Son opcionales ([cómo funcionan](MAILBOX.md)). Permiten apuntar sin iniciar ses
 - Todo texto se escapa antes de mostrarse (`src/ui/html.js`) y una política CSP limita de dónde se carga código.
 - Los textos se guardan como texto; Google nunca los interpreta como fórmula.
 - La app no usa analítica ni escribe datos en la consola. El único código que se carga de fuera es el de Google; los lectores de PDF y de fotos están copiados en `vendor`, con versión fija y suma de comprobación.
-- Para reconocer una cuenta propia se guardan en la hoja los últimos 10 caracteres de su IBAN, no el IBAN completo.
+- El IBAN completo de una cuenta propia solo se guarda si alguien lo escribe en su configuración. Si no, para reconocerla bastan los últimos 10 caracteres, que se aprenden de los extractos. De la otra parte de un movimiento también se guardan solo esos 10, en su nota. Todo queda en el documento de Google de la familia y en la copia del dispositivo.
 - No funciona dentro de un marco de otra web.
 - `tests/privacy.test.js` falla si aparece un correo, un token o un secreto en el repositorio.
 
