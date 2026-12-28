@@ -6,6 +6,9 @@ import { formatDate } from '../domain/dates.js';
 import { periodOf } from '../domain/periods.js';
 import { plain } from '../import/values.js';
 import { lacksCard, withCard } from '../import/card.js';
+import { missingAdds, takes } from '../import/match.js';
+import { SPLIT } from '../domain/shares.js';
+import { setParts } from './split.js';
 import { realPayee } from '../import/classify.js';
 import { budgetDateFor, reserveBalance } from './movements.js';
 import { follow } from './salaries.js';
@@ -13,8 +16,11 @@ import { leftAlone } from './transfers.js';
 import { assertSpends } from './misplaced.js';
 
 const change = (table, record) => ({ table, op: record.version ? 'update' : 'create', record }), cut = (t, n) => t ? t.slice(0, n) : null;
-/** La nota de lo que ya estaba, con el concepto si estaba vacía y con que se pagó con tarjeta si no lo decía. */
-const completed = ({ card, text, row, target }) => { const notes = text ? cut(row.text, 300) : target.notes; return card ? withCard(notes, row.kind) : notes; };
+/** La nota de lo que ya estaba, con el concepto si estaba vacía, con la nota y las etiquetas del archivo y con que se pagó con tarjeta si no lo decía. */
+const completed = ({ card, text, row, target }) => { const old = text ? cut(row.text, 300) : target.notes, notes = [old, ...missingAdds(old, row.adds)].filter(Boolean).join('. ') || null; return card ? withCard(notes, row.kind) : notes; };
+
+/** Las partes de un pago repartido cuando la persona ha elegido la categoría principal. */
+const partsWith = ({ split }, category) => split.parts.filter(p => p.categoryId !== category);
 
 /**
  * Fecha con la que contará una fila de la revisión. Un previsto que se paga unos días antes o después sigue contando para su mes, y un sueldo de final de mes, para el siguiente.
@@ -29,7 +35,7 @@ export function countsOn(model, { row, state, target, what, before, aside }) {
 
 /** plan: resultado de planImport. profile: { id?, version?, name, accountId, format, settings } o null. begin: cambios para que las cuentas empiecen antes. */
 export function importChanges(model, plan, { fileName = '', profile = null, begin = [] } = {}) {
-  const { account, statement } = plan, rows = plan.rows.filter(r => r.on && ['new', 'fill', 'note', 'join', 'expected', 'pair'].includes(r.state)), batchId = newId(), left = new Map(), changes = [...begin];
+  const { account, statement } = plan, rows = plan.rows.filter(r => takes(r) && ['new', 'fill', 'note', 'divide', 'join', 'expected', 'pair'].includes(r.state)), batchId = newId(), left = new Map(), changes = [...begin];
   if (!rows.length) throw new AppError('No hay ningún movimiento marcado para guardar.');
   const saved = profile && { id: newId(), ...profile, settings: JSON.stringify(profile.settings) };
   if (saved && !(saved.version && model.data.importProfiles?.some(p => p.id === saved.id && p.settings === saved.settings && p.accountId === saved.accountId))) changes.push(change('ImportProfiles', saved));
@@ -38,9 +44,11 @@ export function importChanges(model, plan, { fileName = '', profile = null, begi
     const { row, state, target: t, what, before, alone } = r, budgetDate = countsOn(model, r), [mode, ref] = [what[0], what.slice(2) || null], name = realPayee(row), base = { bankDate: row.date, status: 'posted', amount: row.amount, importBatchId: batchId }, category = ['c', 'r'].includes(mode) ? ref : null;
     const fresh = { ...base, accountId: account.id, budgetDate, description: cut(name, 300) || 'Movimiento', merchant: cut(name, 120), notes: withOther(row.amount < 0 ? withCard(cut(row.text, 300), row.kind) : cut(row.text, 300), row.iban) };
     if (state === 'note') changes.push(change('Transactions', { ...t, notes: withOther(completed(r), r.number ? row.iban : null) }));
+    else if (state === 'divide') { const record = { ...t, notes: withOther(completed(r), r.number ? row.iban : null) }; changes.push(change('Transactions', r.on ? follow(model, t, { ...record, categoryId: r.split.categoryId }) : record), ...(r.on ? setParts(model, t.id, r.split.parts) : [])); }
     else if (state === 'fill') changes.push(change('Transactions', follow(model, t, { ...t, categoryId: category, notes: withOther(completed(r), row.iban) })));
     else if (state === 'join') {
-      changes.push(change('Transactions', { ...t, ...base, budgetDate: t.status === 'posted' ? t.budgetDate : budgetDate, ...(t.type === 'transfer' ? { notes: withOther(t.notes, row.iban) } : { categoryId: t.categoryId ?? category, merchant: t.merchant ?? cut(name, 120), notes: withOther(lacksCard(t, row.kind) ? withCard(t.notes ?? cut(row.text, 300), row.kind) : t.notes ?? cut(row.text, 300), row.iban) }) }));
+      changes.push(change('Transactions', { ...t, ...base, budgetDate: t.status === 'posted' ? t.budgetDate : budgetDate, ...(t.type === 'transfer' ? { notes: withOther(t.notes, row.iban) } : { categoryId: t.categoryId ?? category, merchant: t.merchant ?? cut(name, 120), notes: withOther(completed({ card: lacksCard(t, row.kind), text: !t.notes, row, target: t }), row.iban) }) }));
+      if (r.split && t.type === 'expense') changes.push(...setParts(model, t.id, partsWith(r, category)));
       const use = model.data.reserveMovements.find(m => m.kind === 'use' && m.transactionId === t.id); if (use && use.amount > Math.abs(row.amount)) changes.push(change('ReserveMovements', { ...use, amount: Math.abs(row.amount) }));
     } else if (state === 'expected') {
       const id = newId(); changes.push(change('Transactions', { ...fresh, id, expectedDate: t.expectedDate, type: t.type, description: t.description, categoryId: t.categoryId ?? category, incomeRuleId: t.incomeRuleId ?? null, recurringExpenseId: t.recurringExpenseId ?? null }));
@@ -50,12 +58,12 @@ export function importChanges(model, plan, { fileName = '', profile = null, begi
       const transferId = newId(), leg = { ...fresh, id: newId(), type: 'transfer', transferId, merchant: null }; changes.push(change('Transactions', leg));
       if (state === 'pair') changes.push(change('Transactions', { ...t, type: 'transfer', transferId, categoryId: null, merchant: null }));
       else changes.push(change('Transactions', { ...leg, id: newId(), accountId: ref, amount: -row.amount, notes: cut(row.text, 300), importBatchId: null }));
-    } else changes.push(change('Transactions', { ...fresh, id: newId(), type: mode === 'r' ? 'expense' : row.amount < 0 ? 'expense' : 'income', categoryId: category }));
+    } else { const id = newId(); changes.push(change('Transactions', { ...fresh, id, type: mode === 'r' ? 'expense' : row.amount < 0 ? 'expense' : 'income', categoryId: category }), ...(r.split ? setParts(model, id, partsWith(r, category)) : [])); }
   }
   if (changes.some(c => c.table === 'Transactions' && c.record.type === 'expense' && c.record.accountId === account.id)) assertSpends(model, account.id);
   const result = balanceAfter(model, account, changes, statement.to);
   if (statement.closing !== null && result === statement.closing) changes.push(change('BalanceChecks', { accountId: account.id, date: statement.to, balance: statement.closing }));
-  const filled = rows.filter(r => r.state === 'fill').length, noted = rows.filter(r => r.state === 'note').length; return { changes, batchId, count: rows.length - filled - noted, filled, completed: noted };
+  const filled = rows.filter(r => r.state === 'fill').length, divided = rows.filter(r => r.state === 'divide' && r.on).length, noted = rows.filter(r => r.state === 'note' || (r.state === 'divide' && !r.on)).length; return { changes, batchId, count: rows.length - filled - divided - noted, filled, divided, completed: noted };
 }
 /** Saldo que tendría la cuenta en una fecha si se guardaran esos cambios. */
 export function balanceAfter(model, account, changes, date) {
@@ -81,6 +89,8 @@ export function undoImport(provider, model, batchId) {
     changes.push({ table: 'Accounts', op: 'update', record: { ...now, openingDate: before.openingDate, openingBalance: before.openingBalance } });
   }
   for (const table of ['ReserveMovements', 'BalanceChecks']) for (const r of provider.list(table)) if (gone.has(r.transactionId) || provider.rows[table].some(x => x.id === r.id && x.version === 1 && x.commitId === batch.commitId)) changes.push({ table, op: 'delete', record: { id: r.id, version: r.version } });
+  // Lo que se dividió vuelve a estar entero.
+  for (const r of provider.list('Config')) if (r.key.startsWith(SPLIT) && (gone.has(r.key.slice(SPLIT.length)) || provider.rows.Config.some(x => x.id === r.id && x.version === 1 && x.commitId === batch.commitId))) changes.push({ table: 'Config', op: 'delete', record: { id: r.id, version: r.version } });
   // Una cuenta que nació con la importación se va con ella, salvo que ya se use para algo más.
   for (const { id } of provider.rows.Accounts.filter(r => r.commitId === batch.commitId && r.version === 1)) {
     const account = provider.get('Accounts', id), leaving = new Set(changes.filter(c => c.op === 'delete').map(c => c.record.id)), stays = (table, test) => provider.list(table).filter(r => test(r) && !leaving.has(r.id)), mine = r => r.accountId === id, profiles = stays('ImportProfiles', mine);

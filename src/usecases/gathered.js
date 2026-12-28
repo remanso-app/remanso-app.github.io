@@ -8,6 +8,8 @@ import { ownTails } from '../domain/iban.js';
 import { offAccounts } from '../domain/aside.js';
 import { canSpend } from './misplaced.js';
 import { modelAfter } from './starting.js';
+import { MOST } from '../domain/shares.js';
+import { readySplit } from './split.js';
 
 /** Formato con el que se guarda esa correspondencia, sin cuenta propia. */
 export const GATHERED = 'reunido', SKIP = 'no';
@@ -60,10 +62,15 @@ export function proposePairs(model, { accounts, pairs }, who) {
 /** ¿Ya se revisaron todas en otro archivo? */
 export const reviewed = (model, { accounts, pairs }) => { const old = stored(model), ids = new Set(model.data.accounts.map(a => a.id)); return { accounts: accounts.every(a => old.accounts[a.key] === SKIP || ids.has(old.accounts[a.key])), pairs: pairs.every(p => p.key in old.pairs) }; };
 
+/** Un pago repartido, con las categorías de la familia: { categoryId, parts }. null si falta decidir alguna o al traducirlas es una sola. */
+function splitOf({ amount, pieces }, what) {
+  const list = (pieces ?? []).map(p => ({ categoryId: (what.get(p.pair) ?? '').startsWith('c:') && what.get(p.pair).slice(2), amount: -p.amount })).sort((a, b) => b.amount - a.amount); if (!list.length || list.length > MOST || !list.every(p => p.categoryId)) return null;
+  const split = readySplit(-amount, null, list); return split.parts.length ? split : null;
+}
 /** Extracto de una cuenta del archivo con todo traducido: cada fila sabe qué categoría propone (hint) o a qué cuenta fue (to). */
 export function statementFor({ accounts }, key, who, what, off = new Map()) {
   const { statement } = accounts.find(a => a.key === key), mine = who.get(key), place = k => { const id = k && (who.get(k) === SKIP && off.get(k) || who.get(k)); return id && id !== SKIP && id !== mine ? id : null; };
-  return { ...statement, rows: statement.rows.map(r => { const [mode, id] = [(what.get(r.pair) ?? '')[0], (what.get(r.pair) ?? '').slice(2)]; return { ...r, to: place(r.partner) ?? (!r.own && mode === 't' && id !== mine ? id : null), hint: mode === 'c' ? id : null, loose: isLoosePair(r.pair) }; }) };
+  return { ...statement, rows: statement.rows.map(r => { const [mode, id] = [(what.get(r.pair) ?? '')[0], (what.get(r.pair) ?? '').slice(2)]; return { ...r, to: place(r.partner) ?? (!r.own && mode === 't' && id !== mine ? id : null), hint: mode === 'c' ? id : null, loose: isLoosePair(r.pair), split: splitOf(r, what) }; }) };
 }
 /** Lo guarda para el próximo archivo. Conserva lo que se sabía de cuentas y categorías que este no trae. */
 export function rememberGathered(model, who, what, format) {

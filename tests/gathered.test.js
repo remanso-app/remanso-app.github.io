@@ -87,3 +87,24 @@ test('el concepto del archivo completa una nota vacía y respeta la que ya hay',
   const more = { 'Analyse-Umsatzart': 'Kartenzahlung', Verwendungszweck: 'Mesa 4' }, set = await read([line('2027-03-11', A, -9, 'Bar Dos', 'Essen & Trinken', 'Restaurants', more), line('2027-03-10', A, -12, 'Bar Uno', 'Essen & Trinken', 'Restaurants', more)]), who = both(h), plan = () => h.plan(set, key(A), who, new Map());
   await h.do(importChanges(h.model, plan()).changes); const note = n => h.list('Cuenta de Alba').find(t => t.description === n).notes; assert.deepEqual([note('Bar Uno'), note('Bar Dos')], ['Mesa 4. Pago con tarjeta', 'Cena de cumpleaños. Pago con tarjeta']); assert.deepEqual(plan().rows.map(r => r.state), ['known', 'known']);
 });
+
+const SPLIT_HEAD = (id, date, total, parts) => [line(date, A, total, 'Tienda Mixta', 'Shopping', 'Shopping', { 'Buchungs-ID': id, 'Split-Typ': 'Original' }), ...parts.map(([main, sub, amount], i) => line(date, A, amount, 'Tienda Mixta', main, sub, { 'Referenz-Original-ID': id, 'Split-Typ': i ? 'Teilbuchung' : 'Restbetrag' }))];
+const map = (h, set) => new Map(set.pairs.map(p => [p.key, { Lebensmittel: `c:${h.cat('Supermercado')}`, Urlaub: `c:${h.cat('Ocio')}` }[p.sub] ?? '']));
+test('un pago repartido llega repartido, y lo ya guardado se divide sin cambiar su importe', async () => {
+  const h = await family(), food = h.cat('Supermercado'), fun = h.cat('Ocio'); await h.move('Cuenta de Alba', -5000, '2027-03-10', 'Tienda Mixta', 'Supermercado'); await h.move('Cuenta de Alba', -4000, '2027-03-11', 'Tienda Mixta', 'Vivienda'); await h.brought();
+  const parts = (a, b) => [['Essen & Trinken', 'Lebensmittel', a], ['Freizeit', 'Urlaub', b]], set = await read([...SPLIT_HEAD('n', '2027-03-12', -60, parts(-45, -15)), ...SPLIT_HEAD('o', '2027-03-11', -40, parts(-30, -10)), ...SPLIT_HEAD('p', '2027-03-10', -50, parts(-30, -20))]), who = both(h), what = map(h, set), plan = choices => h.plan(set, key(A), who, what, choices), first = plan();
+  assert.deepEqual(first.rows.map(r => [r.state, r.on]), [['divide', true], ['divide', false], ['new', true]], 'si la familia puso otra categoría, no se marca sola'); const before = h.saldo('Cuenta de Alba'), saved = importChanges(h.model, first); assert.deepEqual([saved.count, saved.divided], [1, 1]); await h.do(saved.changes);
+  const shares = date => { const t = h.list('Cuenta de Alba').find(x => x.bankDate === date); return h.model.data.sharesOf(t).map(x => [x.categoryId, x.amount]); }; assert.deepEqual(shares('2027-03-10'), [[food, -3000], [fun, -2000]]); assert.deepEqual(shares('2027-03-11'), [[h.cat('Vivienda'), -4000]]); assert.deepEqual(shares('2027-03-12'), [[food, -4500], [fun, -1500]]); assert.equal(h.saldo('Cuenta de Alba'), before - 6000);
+  assert.deepEqual(plan().rows.map(r => r.state), ['known', 'divide', 'known']); await h.do(undoImport(h.p, h.model, saved.batchId)); assert.deepEqual(shares('2027-03-10'), [[food, -5000]]); assert.equal(h.p.list('Config').filter(r => r.key.startsWith('partes:')).length, 0);
+});
+test('un reparto sin todas sus categorías decididas, o que no suma, no se divide', async () => {
+  const h = await family(), set = await read([...SPLIT_HEAD('n', '2027-03-12', -60, [['Essen & Trinken', 'Lebensmittel', -45], ['Inventada', 'Cosa', -15]]), ...SPLIT_HEAD('m', '2027-03-11', -20, [['Essen & Trinken', 'Lebensmittel', -45], ['Freizeit', 'Urlaub', -15]])]); assert.ok(h.plan(set, key(A), both(h), map(h, set)).rows.every(r => r.state === 'new' && !r.split));
+});
+test('las etiquetas y la nota del archivo se añaden a la nota sin borrar la que había', async () => {
+  const h = await family(), more = { Tags: 'Boda, Regalo', Notiz: 'Para Bruno' }; await h.move('Cuenta de Alba', -1200, '2027-03-10', 'Bar Uno', 'Ocio', { notes: 'Mesa 4' }); await h.brought(); const set = await read([line('2027-03-11', A, -5, 'Quiosco', 'Shopping', 'Shopping', more), line('2027-03-10', A, -12, 'Bar Uno', 'Shopping', 'Shopping', more)]), plan = () => h.plan(set, key(A), both(h), new Map());
+  await h.do(importChanges(h.model, plan()).changes); assert.deepEqual(h.list('Cuenta de Alba').map(t => t.notes).sort(), ['Mesa 4. Para Bruno. Etiquetas: Boda, Regalo', 'Para Bruno. Etiquetas: Boda, Regalo']); assert.deepEqual(plan().rows.map(r => r.state), ['known', 'known']);
+});
+test('lo anotado a mano que se une a su fila también recibe la etiqueta y conserva su nota', async () => {
+  const h = await family(); await h.move('Cuenta de Alba', -1200, '2027-03-10', 'Bar Uno', 'Ocio', { notes: 'Mesa 4' }); const set = await read([line('2027-03-10', A, -12, 'Bar Uno', 'Shopping', 'Shopping', { Tags: 'Boda' })]), plan = h.plan(set, key(A), both(h), new Map()); assert.equal(plan.rows[0].state, 'join');
+  await h.do(importChanges(h.model, plan).changes); assert.equal(h.list('Cuenta de Alba')[0].notes, 'Mesa 4. Etiquetas: Boda');
+});

@@ -62,7 +62,9 @@ La correspondencia se guarda en un registro de `ImportProfiles` sin cuenta, con 
 - **Categorías.** La del archivo va detrás de las reglas de la familia y de lo que se eligió para ese nombre. Las que valen para todo («Otros gastos») solo se usan si no hay nada mejor.
 - **Movimientos que ya estaban.** No se repiten. Si no tienen categoría y su mes está abierto, se propone la del archivo. Una categoría puesta no se cambia nunca. Si la columna del tipo dice que se pagó con tarjeta y el movimiento no dice cómo se pagó, se añade «Pago con tarjeta» a su nota, y así cuenta para el viaje de esas fechas. Si su nota está vacía, se le pone el concepto del archivo; una nota escrita se conserva. Vale también para el archivo de un banco. Si hay varios iguales el mismo día y el texto no aclara cuál es cuál, no se toca ninguno.
 - **Dinero entre cuentas propias.** Si el archivo trae las dos mitades, se unen. Si solo dice que lo es, hay que elegir la otra cuenta: no se guarda como gasto ni como ingreso sin decirlo.
-- **Repartidos.** De un movimiento repartido en varias categorías cuenta el original, que es lo que pone el banco.
+- **Repartidos.** De un movimiento repartido en varias categorías cuenta el original, que es lo que pone el banco, y se divide como en el archivo si todas las partes tienen ya categoría de la familia y suman lo mismo. Si el movimiento ya estaba entero, se propone dividirlo: marcado si no tenía categoría o la suya es una de las partes, y sin marcar si es otra. Uno ya dividido no se toca.
+- **Nota y etiquetas.** Van a la nota del movimiento («Etiquetas: …»), también en los que ya estaban, sin borrar lo que hubiera.
+- **Contratos** (`src/usecases/contracts.js`). Al terminar las cuentas se enseñan los que siguen pagándose y no están en Planificación. No se marca ninguno. El importe es el del último pago; la frecuencia, la del archivo o la que se ve en las fechas. Si uno se parece a un gasto fijo que ya está, se avisa.
 - **Saldo.** El de cada fila no es el de ese momento, así que no sirve para comprobar los movimientos. Sí se usa el último, que es el que tenía la cuenta al hacer el archivo.
 
 ## Capturas de una lista de movimientos

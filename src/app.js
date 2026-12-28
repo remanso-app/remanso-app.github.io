@@ -38,6 +38,8 @@ import { screen } from './ui/screen.js';
 import { monthIn, DUE_FORMS, dueTitle } from './ui/dues.js';
 import { nextQuestion, OWN_FORMS, ownStart } from './ui/own.js';
 import { openRange, tapDay, turnMonth } from './ui/range.js';
+import { chosenContracts, toContracts } from './ui/contracts.js';
+import { saveContracts } from './usecases/contracts.js';
 import { fitTrip, fitWho, TRIP_FORMS } from './ui/trips.js';
 import { removeTrip } from './usecases/trips.js';
 import { markPaid, pinNew, removeDue, unmarkPaid } from './usecases/dues.js';
@@ -257,7 +259,7 @@ const ACTIONS = {
   'import-save': () => busy(saveImport),
   // Archivo con varias cuentas: primero qué es cada una, después las categorías y luego la revisión, cuenta a cuenta.
   'set-accounts': () => { const { imp } = memory; if (known(s, imp) || !toPairs(s, imp)) { startReview(s, imp); openAccount(s, imp); } draw(true); }, 'set-pairs': () => { startReview(s, memory.imp); openAccount(s, memory.imp); draw(true); },
-  'set-back': () => { const { imp } = memory; if (imp.step !== 'review' || !toPairs(s, imp)) imp.step = 'accounts'; draw(true); }, 'set-next': () => nextAccount(),
+  'set-back': () => { const { imp } = memory; if (imp.step !== 'review' || !toPairs(s, imp)) imp.step = 'accounts'; draw(true); }, 'set-next': () => nextAccount(), 'contracts-skip': () => nextAccount(), 'contracts-save': () => busy(keepContracts),
   'pick-pair': async b => { const key = b.dataset.id, { imp } = memory, what = await pickFor(pairOptions(s, key)); if (what === undefined || memory.imp !== imp) return; pickPair(imp, key, what); const y = scrollY; render($('#main'), VIEWS.importar(s)); scrollTo(0, y); $(`[data-do=pick-pair][data-id="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); },
   'undo-import': b => confirm('¿Deshacer esta importación? Se borrará lo que añadió y lo que ya teníais volverá a como estaba.') && change(() => undoImport(state.data, s.model, b.dataset.id), 'Importación deshecha', true),
   'paper-save': savePapers, 'paper-cancel': () => { memory.arch = null; draw(true); }, 'paper-unread': () => { const { unread } = memory; Object.assign(memory, { unread: null, fileError: '' }); location.hash = 'extractos'; return addPapers([unread]); },
@@ -469,11 +471,18 @@ async function savePapers() {
   try { for (const x of list) { arch.progress = `Guardando ${n + 1} de ${list.length}…`; repaper(); await keepPaper(x); n++; prepare(); } } catch (e) { Object.assign(arch, { error: `${n ? `${n === 1 ? '1 guardado' : `${n} guardados`}. ` : ''}${explain(e)}`, folder: e instanceof FolderError ? e.folder : null }); }
   arch.progress = ''; memory.folder = null; if (memory.arch !== arch || !state.data) return; if (!arch.error && !states(s, arch).some(i => !i.done)) memory.arch = null; if (n && !arch.error) say(n === 1 ? '1 extracto guardado en Drive' : `${n} extractos guardados en Drive`); if (view === 'extractos') draw(!memory.arch);
 }
-const said = ({ count, filled, completed }) => [count === 1 ? '1 movimiento guardado' : count > 1 && `${count} movimientos guardados`, filled === 1 ? '1 categoría puesta' : filled > 1 && `${filled} categorías puestas`, completed && `${completed === 1 ? '1 ya guardado completado' : `${completed} ya guardados completados`}`].filter(Boolean).join(', ');
+const said = ({ count, filled, divided, completed }) => [count === 1 ? '1 movimiento guardado' : count > 1 && `${count} movimientos guardados`, filled === 1 ? '1 categoría puesta' : filled > 1 && `${filled} categorías puestas`, divided === 1 ? '1 pago repartido' : divided > 1 && `${divided} pagos repartidos`, completed && `${completed === 1 ? '1 ya guardado completado' : `${completed} ya guardados completados`}`].filter(Boolean).join(', ');
 /** Pasa a la siguiente cuenta del archivo o, si era la última, termina. */
 function nextAccount() {
   const { imp } = memory; imp.from = imp.start.date || imp.from; if (imp.at < imp.queue.length - 1) { imp.at++; openAccount(s, imp); return draw(true); }
+  if (imp.step === 'review' && toContracts(s, imp)) return draw(true);
   memory.imp = null; if (imp.saved) location.hash = imp.aside ? 'cuentas' : 'movimientos'; else draw(true);
+}
+/** Añade los contratos marcados. Antes relee el documento, por si otra persona ya los ha puesto. */
+async function keepContracts() {
+  const { imp } = memory, keys = new Set(imp.chosen), n = keys.size; await withSession(reload); prepare(); if (!toContracts(s, imp)) { imp.step = 'contracts'; imp.found.fresh = []; } imp.chosen = new Set(imp.found.fresh.map(x => x.key).filter(k => keys.has(k)));
+  if (imp.chosen.size !== n) { draw(); throw new AppError('Mientras elegías, alguno se ha añadido ya. Revisa la lista y guarda.'); }
+  await store(() => state.data.commit(saveContracts(s.model, chosenContracts(imp))), n === 1 ? '1 gasto fijo añadido' : `${n} gastos fijos añadidos`, true); memory.imp = null; location.hash = 'planificacion';
 }
 /** Guarda lo revisado. Antes relee el documento: otra persona puede haber importado lo mismo, o un intento anterior pudo llegar sin que se supiera. */
 async function saveImport() {
@@ -483,7 +492,7 @@ async function saveImport() {
     sent = imp.sent = importChanges(imp.model, imp.plan, { fileName: imp.name, profile: imp.shots ? null : profileOf(s, imp), begin: [...(imp.begin?.changes ?? []), ...(imp.set ? rememberGathered(s.model, imp.who, imp.pairs, imp.format) : [])] });
   }
   const at = periodOf(s.model.periods, imp.statement.to)?.from; await store(() => state.data.get('ImportBatches', sent.batchId) || state.data.commit(sent.changes), said(sent), true);
-  if (imp.set) { imp.saved += sent.count + sent.filled + sent.completed; if (imp.at < imp.queue.length - 1) return nextAccount(); }
+  if (imp.set) { imp.saved += sent.count + sent.filled + sent.divided + sent.completed; if (imp.at < imp.queue.length - 1 || toContracts(s, imp)) return imp.step === 'contracts' ? draw(true) : nextAccount(); }
   if (pdf && !await savePdf(pdf, said(sent), imp)) return;
   Object.assign(memory, { imp: null, lastAccount: imp.accountId, filter: 'todos', query: '' }); const i = s.model.periods.findIndex(p => p.from === at); if (i >= 0 && !imp.aside) setPagerIndex(i); location.hash = !imp.aside ? 'movimientos' : imp.set ? 'cuentas' : `cuenta/${imp.accountId}`;
 }
@@ -530,6 +539,7 @@ document.addEventListener('change', e => {
   }
   if (t.id === 'import-cash' || t.id === 'import-worth') { const cents = t.value.trim() ? parseMoney(t.value) : null; if (cents === null && t.value.trim()) return say('Escribe el importe como 1234,56'); imp.start[t.id.slice(7)] = cents; return review(`#${t.id}`); }
   if (t.id === 'import-sure') { imp.sure = t.checked; return review('#import-sure'); }
+  if (t.dataset.contract) { imp.chosen[t.checked ? 'add' : 'delete'](t.dataset.contract); return review(`[data-contract="${CSS.escape(t.dataset.contract)}"]`); }
   if (t.dataset.on) { const n = +t.dataset.on; imp.choices.set(n, { ...imp.choices.get(n), on: t.checked }); return review(`[data-on="${n}"]`); }
   if (t.dataset.sort) { memory.sort.off[t.checked ? 'delete' : 'add'](t.dataset.sort); return resort(`[data-sort="${CSS.escape(t.dataset.sort)}"]`); }
   if (f?.id === 'columns') { if (t.name === 'way') f.className = t.value; return; }

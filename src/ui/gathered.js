@@ -32,7 +32,7 @@ export function accountsTrouble(s, { who }) {
 const isAside = (s, { who }, a) => isOff(s.accounts.find(x => x.id === who.get(a.key)));
 function brought(s, imp) { const list = imp.set.accounts.filter(a => imp.who.get(a.key) !== SKIP); return [...list.filter(a => !isAside(s, imp, a)), ...list.filter(a => isAside(s, imp, a))]; }
 /** Categorías del archivo que salen en las cuentas que se traen y están en uso, las más usadas primero. */
-const wanted = (s, imp) => { const keys = new Set(brought(s, imp).filter(a => !isAside(s, imp, a)).flatMap(a => a.statement.rows.filter(r => !r.own && !r.skip).map(r => r.pair))); return imp.set.pairs.filter(p => keys.has(p.key)); };
+const wanted = (s, imp) => { const keys = new Set(brought(s, imp).filter(a => !isAside(s, imp, a)).flatMap(a => a.statement.rows.filter(r => !r.own && !r.skip).flatMap(r => [r, ...(r.pieces ?? [])].map(x => x.pair)))); return imp.set.pairs.filter(p => keys.has(p.key)); };
 
 const propose = (s, imp) => { imp.pairs ??= new Map([...proposePairs(s.model, imp.set, imp.who), ...imp.picked]); };
 export function pickPair(imp, key, what) { imp.picked.set(key, what); imp.pairs.set(key, what); }
