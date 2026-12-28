@@ -37,7 +37,8 @@ import { VIEWS, gate, link, navigation, reauth, tabs } from './ui/views.js';
 import { screen } from './ui/screen.js';
 import { monthIn, DUE_FORMS, dueTitle } from './ui/dues.js';
 import { nextQuestion, OWN_FORMS, ownStart } from './ui/own.js';
-import { fitTrip, TRIP_FORMS } from './ui/trips.js';
+import { tapDay, turnMonth } from './ui/range.js';
+import { fitTrip, fitWho, TRIP_FORMS } from './ui/trips.js';
 import { removeTrip } from './usecases/trips.js';
 import { markPaid, pinNew, removeDue, unmarkPaid } from './usecases/dues.js';
 import { settle } from './ui/swipe.js';
@@ -234,6 +235,7 @@ const ACTIONS = {
   'use-list': b => { const f = $('#form'); f.querySelectorAll('[data-asked]').forEach(x => { x.closest('li, label').querySelector('input').value = x.dataset.asked; x.remove(); }); b.closest('.why').remove(); fit(); },
   'budget-list': () => openForm('budget-list', { list: form?.name === 'budget-review' && $('#dlg').open ? form.data.list : '' }),
   salaries: () => openForm('salaries', {}), 'salary-moves': () => openForm('salary-moves', {}), 'first-salary': () => openForm(s.firstPay?.found.length ? 'first-salary' : 'write-salary', {}), 'write-salary': () => openForm('write-salary', {}), 'no-first-salary': () => change(() => noFirstSalary(s.model), 'De acuerdo, no se volverá a proponer'),
+  'range-day': b => { tapDay(b); settled(); }, 'range-month': b => turnMonth(b),
   trip: b => openForm('trip', { id: b.dataset.id }), 'trip-moves': b => openForm('trip-moves', { id: b.dataset.id }), 'trip-review': b => openForm('trip-review', { id: b.dataset.id }),
   'trip-remove': b => confirm('¿Borrar este viaje? Sus gastos se quedan en su mes, sin la marca.') && change(() => removeTrip(s.model, b.dataset.id), 'Viaje borrado'),
   // Parte del sueldo. En los botones de un mes, id lleva la persona y el primer día del mes.
@@ -313,7 +315,7 @@ function resort(focus) { const y = scrollY; render($('#main'), VIEWS.asignar(s))
 function fit() { const f = $('#form'); if (!f) return; const now = new FormData(f), k = now.get('way') ?? now.get('type'); f.querySelectorAll('[data-for]').forEach(x => { x.hidden = !x.dataset.for.split(' ').includes(k); });
   // Un gasto no sale de una cuenta de inversión: al cambiar de tipo cambian las cuentas que se pueden elegir.
   if (form.name === 'movement' && f.elements.accountId && k && form.kind !== k) { form.kind = k; const { t } = form.data, turned = t?.type === 'transfer' && s.turn(t, k), from = t?.type === 'transfer' ? turned ? turned.accountId ?? turned.keep.accountId : (t.amount < 0 ? t : s.model.data.transactions.find(x => x.transferId === t.transferId && x.amount < 0) ?? t).accountId : null, list = accountsFor(s, k, from ?? t?.accountId), box = f.elements.accountId, kept = list.some(([id]) => id === box.value); fill(box, list); if (from) box.value = list.some(([id]) => id === from) ? from : ''; else if (!kept && list[0]?.[0]) box.value = usual(s); if (box.value) now.set('accountId', box.value); else now.delete('accountId'); }
-  if (form.name === 'movement') { fitPieces(f, k); const box = f.elements.net; if (box && !form.net) box.checked = s.net.guess({ id: form.data.t?.id, description: now.get('description') ?? '', merchant: now.get('merchant') || null, notes: now.get('notes') || null }); fitTrip(s, f, now, !form.trip && !form.data.t && !form.data.due); }
+  if (form.name === 'trip') fitWho(f); if (form.name === 'movement') { fitPieces(f, k); const box = f.elements.net; if (box && !form.net) box.checked = s.net.guess({ id: form.data.t?.id, description: now.get('description') ?? '', merchant: now.get('merchant') || null, notes: now.get('notes') || null }); fitTrip(s, f, now, !form.trip && !form.data.t && !form.data.due); }
   const twins = $('[data-twins]', f); if (twins) twins.hidden = (now.get('categoryId') || '') === twins.dataset.twins;
   const hint = $('#other-hint', f); if (hint) hint.textContent = otherHint(s, form.data.t, now.get('other'));
   if (form.name === 'budget-review') showTotals(now, f);
@@ -504,7 +506,7 @@ document.addEventListener('click', async e => {
   const action = Object.hasOwn(ACTIONS, b.dataset.do ?? '') && ACTIONS[b.dataset.do]; if (!action) return;
   try { await action(b); } catch (err) { say(explain(err)); if (state.data) keepScroll(); }
 });
-document.addEventListener('input', e => { if (e.target.id === 'q') seek({ query: e.target.value }); if (form && e.target.name === 'description' && e.target.form?.id === 'form') propose(); if (form?.name === 'movement' && /^(part-)?amount/.test(e.target.name) && e.target.form?.id === 'form') { settled(); fitPieces(e.target.form, new FormData(e.target.form).get('type')); } if (['write-salary', 'salaries'].includes(form?.name) && e.target.form?.id === 'form') fit(); if (form?.name === 'category' && e.target.name === 'name') render($('#icons'), iconChoices(e.target.value, new FormData(e.target.form).get('icon'))); });
+document.addEventListener('input', e => { if (e.target.id === 'q') seek({ query: e.target.value }); if (e.target.name === 'tripWho') fitWho(e.target.form); if (form && e.target.name === 'description' && e.target.form?.id === 'form') propose(); if (form?.name === 'movement' && /^(part-)?amount/.test(e.target.name) && e.target.form?.id === 'form') { settled(); fitPieces(e.target.form, new FormData(e.target.form).get('type')); } if (['write-salary', 'salaries'].includes(form?.name) && e.target.form?.id === 'form') fit(); if (form?.name === 'category' && e.target.name === 'name') render($('#icons'), iconChoices(e.target.value, new FormData(e.target.form).get('icon'))); });
 // Las tarjetas de Categorías que están abiertas siguen abiertas al volver a dibujar.
 document.addEventListener('toggle', e => { const paper = memory.arch?.items[e.target.dataset?.paper]; if (paper && e.target.isConnected) paper.open = e.target.open; const id = e.target.dataset?.fold; if (id && e.target.isConnected) memory.folds[e.target.open ? 'add' : 'delete'](id); if (e.target.matches?.('.sorting details') && e.target.isConnected) memory.sort.show.rest = e.target.open ? memory.sort.show.rest ?? 40 : undefined; }, true);
 document.addEventListener('change', e => {

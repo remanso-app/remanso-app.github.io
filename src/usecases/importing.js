@@ -5,6 +5,7 @@ import { withOther } from '../domain/iban.js';
 import { formatDate } from '../domain/dates.js';
 import { periodOf } from '../domain/periods.js';
 import { plain } from '../import/values.js';
+import { withCard } from '../import/card.js';
 import { realPayee } from '../import/classify.js';
 import { budgetDateFor, reserveBalance } from './movements.js';
 import { follow } from './salaries.js';
@@ -33,7 +34,7 @@ export function importChanges(model, plan, { fileName = '', profile = null, begi
   changes.push(change('ImportBatches', { id: batchId, profileId: saved?.id ?? null, fileName: cut(fileName, 200), importedAt: model.today, accepted: rows.length, rejected: plan.rows.filter(r => r.state === 'new' && !r.on).length }));
   for (const r of rows) {
     const { row, state, target: t, what, before, alone } = r, budgetDate = countsOn(model, r), [mode, ref] = [what[0], what.slice(2) || null], name = realPayee(row), base = { bankDate: row.date, status: 'posted', amount: row.amount, importBatchId: batchId }, category = ['c', 'r'].includes(mode) ? ref : null;
-    const fresh = { ...base, accountId: account.id, budgetDate, description: cut(name, 300) || 'Movimiento', merchant: cut(name, 120), notes: withOther(cut(row.text, 300), row.iban) };
+    const fresh = { ...base, accountId: account.id, budgetDate, description: cut(name, 300) || 'Movimiento', merchant: cut(name, 120), notes: withOther(row.amount < 0 ? withCard(cut(row.text, 300), row.kind) : cut(row.text, 300), row.iban) };
     if (state === 'note') changes.push(change('Transactions', { ...t, notes: withOther(t.notes, row.iban) }));
     else if (state === 'fill') changes.push(change('Transactions', follow(model, t, { ...t, categoryId: category, notes: withOther(t.notes, row.iban) })));
     else if (state === 'join') {

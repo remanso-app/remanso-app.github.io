@@ -97,7 +97,10 @@ Límite mensual por categoría o subcategoría, con excepciones para un periodo 
 - **Viajes.** Un viaje tiene nombre y fechas, y es también una etiqueta: cada gasto cuenta en su mes y en su categoría, y la marca dice para qué viaje es. No cambia saldos, presupuestos ni «Disponible hoy». El código está en `domain/trips.js`.
   - En el resumen de un mes, **Gastos del mes + Para viajes = gastos**. Al marcar uno de un mes cerrado, el cierre no cambia.
   - El total de un viaje suma todos sus gastos, también lo que pagó una reserva y lo pendiente, y resta las devoluciones.
-  - La app propone los que lo parecen: alojamientos, vuelos y otras reservas hasta 330 días antes, para el primer viaje que viene, y pagos en el extranjero en sus fechas y los 7 días siguientes, porque el banco tarda en cargarlos. Los gastos fijos no se proponen. En los ya guardados, nada se marca sin confirmarlo; lo descartado no se vuelve a proponer para ese viaje.
+  - **Lo pagado con tarjeta dentro de sus fechas es del viaje**, sin marcarlo ni guardar nada: se calcula, así que sigue a las fechas si cambian. Cuenta el día de la compra que dice el texto del banco (`import/card.js`), no el día en que se cargó. Quedan fuera los gastos fijos y las compras en tiendas en línea.
+  - A mano se puede poner en un viaje un gasto de cualquier fecha, o quitarlo. Lo que elige la persona manda.
+  - **Quién viaja:** toda la familia o una sola persona. En ese caso se dice con qué cuentas paga, y solo lo de esas cuentas va al viaje por la fecha. Si coincide con uno de toda la familia, va antes el de la persona.
+  - La app propone, sin marcarlos hasta que se confirmen: alojamientos, vuelos y otras reservas hasta 330 días antes, para el primer viaje que viene; lo pagado en esas fechas si no se sabe cómo; y pagos en el extranjero hasta 7 días después. Los recibos, las transferencias y el dinero del cajero no se proponen por la fecha. Lo descartado no se vuelve a proponer para ese viaje.
   - Al anotar un gasto con fecha dentro de un viaje, el formulario lo trae ya elegido y se puede quitar.
 - El límite de una categoría incluye el gasto de sus subcategorías.
 - Si una subcategoría y su categoría tienen límite, el de la subcategoría está dentro del otro: se vigila aparte, pero no se suma otra vez en los totales ni en la previsión.

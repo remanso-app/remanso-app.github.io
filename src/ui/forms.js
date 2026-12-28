@@ -160,11 +160,11 @@ export const FORMS = {
         const [mode, id] = String(f.get('other') ?? '').split(':'), t = { ...before, description: text(f, 'description') || before.description }; if (!id) throw new AppError('Elige la otra cuenta.', { at: 'other' });
         return { changes: mode === 'm' ? joinPair(s.model, t, s.model.data.transactions.find(x => x.id === id)) : moveBetween(s.model, t, id), message: 'Ya no cuenta como ingreso ni gasto', pour: true };
       }
-      if (before && s.model.sealed(before) && onlyTrip(s, f, before)) return { changes: tripChanges(s, f, before), message: 'Viaje guardado' };
+      if (before && s.model.sealed(before) && onlyTrip(s, f, before)) return { changes: tripChanges(s, f, before, before), message: 'Viaje guardado' };
       const date = f.get('date'), chosen = f.get('period') ? periodOf(s.model.calendar, f.get('period')) : null, category = s.category(['income', 'expense'].includes(type) ? f.get('categoryId') : null);
       const input = { id: d.id, type, amount: cents(f, 'amount'), refund: f.has('refund') && type === 'expense', accountId: f.get('accountId'), toAccountId: f.get('toAccountId'), date, posted: f.has('posted'), budgetDate: chosen ? budgetDateFor(date, chosen) : date, description: text(f, 'description') || text(f, 'merchant') || category?.name || { expense: 'Gasto', income: 'Ingreso', transfer: '' }[type], categoryId: category?.id ?? null, merchant: type === 'expense' ? text(f, 'merchant') : '', notes: text(f, 'notes'), reserveId: f.get('reserveId'), parts: readPieces(f), incomeRuleId: d.rule?.incomeRuleId, recurringExpenseId: d.rule?.recurringExpenseId, expectedDate: d.rule?.expectedDate };
       const old = d.id && s.find(d.id), same = f.has('twins') && old && old.type === type && old.categoryId !== (category?.id ?? null) ? twins(s.model, old) : [], changes = [...(before?.type === 'transfer' && type !== 'transfer' ? turnTransfer(s.provider, s.model, before, input) : saveMovement(s.model, input)), ...recategorize(s.model, same, category?.id ?? null)];
-      if (type === 'expense') changes.push(...markOnline(s.model, changes[0].record, f.has('net')), ...tripChanges(s, f, changes[0].record, !old));
+      if (type === 'expense') changes.push(...markOnline(s.model, changes[0].record, f.has('net')), ...tripChanges(s, f, changes[0].record, old));
       if (old) changes.push(...notedDone(s.model, [old.id]));
       // Un sueldo de final de mes que se deja a propósito en su mes no se vuelve a proponer para el siguiente.
       if (!chosen && ownPeriod(s, f) && !(old && old.budgetDate === date)) changes.push(...keepInMonth(s.model, changes[0].record.id));

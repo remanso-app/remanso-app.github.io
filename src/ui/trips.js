@@ -2,35 +2,43 @@
 import { $, html } from './html.js';
 import { icon } from './drawings.js';
 import { button, money, movementRow, PERIOD, sums, top } from './common.js';
-import { field, form, options, text } from './forms.js';
+import { range } from './range.js';
+import { check, field, form, options, text } from './forms.js';
 import { readPieces } from './split.js';
-import { OF_TRIP, readTrip, TRIP, tripCost } from '../domain/trips.js';
+import { covers, OF_TRIP, readTrip, TRIP, tripCost } from '../domain/trips.js';
+import { boughtOn } from '../import/card.js';
 import { addDays, formatDate, shortDate } from '../domain/dates.js';
 import { parseMoney } from '../domain/money.js';
 import { AppError } from '../data/errors.js';
 import { newId } from '../data/schema.js';
 import { duringTrip, guessTrip, markTrip, saveTrip, settleTrips } from '../usecases/trips.js';
 
-const NEW = 'new', dates = x => `Del ${formatDate(x.from)} al ${formatDate(x.to)}`, day = t => t.bankDate || t.expectedDate || t.budgetDate, moves = n => n === 1 ? '1 gasto' : `${n} gastos`, find = (s, id) => s.trips.list.find(x => x.id === id);
+const NEW = 'new', dates = x => `Del ${formatDate(x.from)} al ${formatDate(x.to)}`, day = t => t.bankDate || t.expectedDate || t.budgetDate, whose = x => x.who ? `, solo ${x.who}` : '', moves = n => n === 1 ? '1 gasto' : `${n} gastos`, find = (s, id) => s.trips.list.find(x => x.id === id);
 const gone = () => html`<h2 id="dlg-t">Viajes</h2><p>Ya no hay nada que revisar aquí.</p><div class="acts">${button('Cerrar', 'close')}</div>`;
-const fields = x => html`${field('Nombre', 'tripName', html`maxlength="40" autocomplete="off" placeholder="Playa, verano" value="${x?.name ?? ''}"`)}<div class="pair">${field('Primer día', 'tripFrom', html`type="date" value="${x?.from ?? ''}"`)}${field('Último día', 'tripTo', html`type="date" value="${x?.to ?? ''}"`)}</div>`;
-const typed = f => ({ name: text(f, 'tripName'), from: f.get('tripFrom'), to: f.get('tripTo') });
+const fields = (s, x) => html`${field('Nombre', 'tripName', html`maxlength="40" autocomplete="off" placeholder="Playa, verano" value="${x?.name ?? ''}"`)}${range('Días del viaje', x, s.model.today)}
+  ${field('Quién viaja', 'tripWho', html`maxlength="40" autocomplete="off" list="trip-people" placeholder="Toda la familia" value="${x?.who ?? ''}"`)}<datalist id="trip-people">${people(s).map(n => html`<option value="${n}"></option>`)}</datalist>
+  <fieldset class="boxes" id="trip-accounts" ${x?.who ? '' : 'hidden'}><legend>Con qué cuentas paga</legend>${s.accounts.filter(a => (a.status === 'active' && !['cash', 'investment'].includes(a.type)) || x?.accounts?.includes(a.id)).map(a => check('tripAccount', a.name, x?.accounts?.includes(a.id), '', html`value="${a.id}"`))}<p class="dim">Lo pagado con tarjeta desde estas cuentas en esos días irá a este viaje. Lo de las demás, no.</p></fieldset>`;
+/** Nombres que ya están en la app, para no escribirlos otra vez. */
+const people = s => [...new Set([...s.users.map(u => u.name), ...s.dues.list.map(b => b.name), ...s.trips.list.map(x => x.who).filter(Boolean)])];
+const typed = f => ({ name: text(f, 'tripName'), from: f.get('tripFrom'), to: f.get('tripTo'), who: text(f, 'tripWho'), accounts: f.getAll('tripAccount') });
 
 /** Hay un viaje cerca, o el gasto ya es de uno: el campo va a la vista y no en «Más opciones». */
 export const tripNear = (s, t) => Boolean(t && s.trip(t)) || s.trips.list.some(x => addDays(x.from, -60) <= s.model.today && s.model.today <= addDays(x.to, 14));
-export const tripField = (s, t) => html`<div class="tripf" data-for="expense"><label>Viaje<select name="trip">${options([['', 'De ninguno'], ...s.trips.list.map(x => [x.id, `${x.name}, ${shortDate(x.from)} a ${shortDate(x.to)}`]), [NEW, 'Un viaje nuevo…']], t ? s.trip(t)?.id : '')}</select></label><div class="newtrip" id="new-trip" hidden>${fields()}</div></div>`;
+export const tripField = (s, t) => html`<div class="tripf" data-for="expense"><label>Viaje<select name="trip">${options([['', 'De ninguno'], ...s.trips.list.map(x => [x.id, `${x.name}, ${shortDate(x.from)} a ${shortDate(x.to)}`]), [NEW, 'Un viaje nuevo…']], t ? s.trip(t)?.id : '')}</select></label><div class="newtrip" id="new-trip" hidden>${fields(s)}</div></div>`;
 /** Lo que se propone para un gasto que se está anotando: lo que dice su texto o, si se paga durante un viaje, ese viaje. */
 function proposed(s, now) {
-  const date = now.get('date'), t = { type: 'expense', id: '', bankDate: date, description: text(now, 'description'), merchant: text(now, 'merchant') || null, notes: text(now, 'notes') || null, categoryId: now.get('categoryId') || null };
-  return date ? guessTrip(s.model, t) ?? s.trips.list.find(x => x.from <= date && date <= x.to) ?? null : null;
+  const date = now.get('date'), t = { type: 'expense', id: '', bankDate: date, accountId: now.get('accountId'), description: text(now, 'description'), merchant: text(now, 'merchant') || null, notes: text(now, 'notes') || null, categoryId: now.get('categoryId') || null };
+  return date ? guessTrip(s.model, t) ?? s.trips.own.find(x => covers(x, date, t.accountId)) ?? null : null;
 }
+/** Las cuentas solo hacen falta si no viaja toda la familia. */
+export const fitWho = f => { const box = $('#trip-accounts', f); if (box) box.hidden = !f.elements.tripWho.value.trim(); };
 /** Enseña los datos del viaje nuevo si se ha elegido. fresh: gasto sin guardar en el que nadie ha tocado el viaje. */
 export function fitTrip(s, f, now, fresh) {
-  const box = f.elements.trip; if (!box) return; if (fresh) box.value = proposed(s, now)?.id ?? ''; $('#new-trip', f).hidden = box.value !== NEW;
+  fitWho(f); const box = f.elements.trip; if (!box) return; if (fresh) box.value = proposed(s, now)?.id ?? ''; $('#new-trip', f).hidden = box.value !== NEW;
 }
-/** Cambios del viaje al guardar un gasto. t: como va a quedar. */
-export function tripChanges(s, f, t, fresh) {
-  const id = f.get('trip') ?? ''; if (id !== NEW) return markTrip(s.model, t, id, fresh); const made = newId(); return [...saveTrip(s.model, { id: made, ...typed(f) }), ...markTrip(s.model, t, made)];
+/** Cambios del viaje al guardar un gasto. t: como va a quedar. old: como estaba, si ya existía: si no se ha tocado el viaje, no se guarda nada y lo pagado con tarjeta sigue a su fecha. */
+export function tripChanges(s, f, t, old) {
+  const id = f.get('trip') ?? '', fresh = !old; if (old && id === (s.trip(old)?.id ?? '')) return []; if (id !== NEW) return markTrip(s.model, t, id, fresh); const made = newId(); return [...saveTrip(s.model, { id: made, ...typed(f) }), ...markTrip(s.model, t, made)];
 }
 /** En un mes cerrado no se cambia un gasto, pero decir de qué viaje es no toca ninguna cifra. */
 export function onlyTrip(s, f, t) {
@@ -40,21 +48,21 @@ export function onlyTrip(s, f, t) {
 }
 /** Un viaje o una marca, en palabras, para elegir entre dos versiones. */
 export function tripText(s, { key, value }) {
-  if (key?.startsWith(TRIP)) { const x = readTrip(value); return x ? `Viaje «${x.name}», ${dates(x).toLowerCase()}` : 'Viaje'; } if (!key?.startsWith(OF_TRIP)) return ''; const x = find(s, value); return x ? `Gasto de «${x.name}»` : 'Gasto que no es de ese viaje';
+  if (key?.startsWith(TRIP)) { const x = readTrip(value); return x ? `Viaje «${x.name}», ${dates(x).toLowerCase()}${whose(x)}` : 'Viaje'; } if (!key?.startsWith(OF_TRIP)) return ''; const x = find(s, value); return x ? `Gasto de «${x.name}»` : 'Gasto que no es de ese viaje';
 }
 
 function card(s, x) {
   const c = tripCost(s.model, x), n = s.tripIdeas.filter(i => i.trip.id === x.id).length;
-  return html`<section class="eq"><h2>${x.name}</h2><p class="dim">${dates(x)}</p>${n > 0 && s.canEdit && html`<p>${button(n === 1 ? '1 gasto parece de este viaje' : `${n} gastos parecen de este viaje`, 'trip-review', { id: x.id }, 'link')}</p>`}
+  return html`<section class="eq"><h2>${x.name}</h2><p class="dim">${dates(x)}${whose(x)}</p>${n > 0 && s.canEdit && html`<p>${button(n === 1 ? '1 gasto parece de este viaje' : `${n} gastos parecen de este viaje`, 'trip-review', { id: x.id }, 'link')}</p>`}
     ${c.rows.length ? sums([...c.months.map(m => [`Pagado en ${PERIOD(m.period)}`, m.amount]), ...(c.waiting ? [['Pendiente de pagar', c.waiting]] : []), ['Total del viaje', c.total, 1]]) : html`<p class="lead">Todavía no tiene gastos.</p>`}
     <div class="acts">${c.rows.length > 0 && button(`Ver ${moves(c.rows.length)}`, 'trip-moves', { id: x.id })}${s.canEdit && button('Añadir gastos', 'trip-review', { id: x.id, aria: `Añadir gastos a ${x.name}` })}${s.canEdit && button('Editar', 'trip', { id: x.id, aria: `Editar ${x.name}` })}</div></section>`;
 }
-export const tripsView = s => html`${top('Viajes', 'Lo que cuesta cada uno, aunque se pague en varios meses', s.canEdit && button('Nuevo viaje', 'trip', {}, 'btn main'))}<div class="sheet">${s.notices}${s.trips.list.length ? html`<div class="grid">${s.trips.list.map(x => card(s, x))}</div>` : html`<p class="empty">Crea un viaje con sus fechas. La app buscará las reservas, los vuelos y los pagos en el extranjero, y tú dirás cuáles son suyos.</p>`}<p class="dim note-line">Cada gasto sigue contando en el mes en que se pagó. En el resumen de ese mes sale aparte, en «Para viajes».</p></div>`;
+export const tripsView = s => html`${top('Viajes', 'Lo que cuesta cada uno, aunque se pague en varios meses', s.canEdit && button('Nuevo viaje', 'trip', {}, 'btn main'))}<div class="sheet">${s.notices}${s.trips.list.length ? html`<div class="grid">${s.trips.list.map(x => card(s, x))}</div>` : html`<p class="empty">Crea un viaje con sus fechas. Lo que paguéis con tarjeta esos días irá a él. Las reservas y los vuelos de antes los propone la app, y puedes añadir gastos de cualquier fecha.</p>`}<p class="dim note-line">Cada gasto sigue contando en el mes en que se pagó. En el resumen de ese mes sale aparte, en «Para viajes». Si uno no es del viaje, ábrelo y elige «De ninguno».</p></div>`;
 
-const picks = (list, on) => html`<ul class="rows">${list.map(([x, t]) => html`<li class="imp"><label class="check"><input type="checkbox" name="travel" value="${x.id} ${t.id}" ${on ? 'checked' : ''}><span class="what"><span>${t.description}</span><small class="dim">${formatDate(day(t))}</small></span></label>${money(t.amount)}</li>`)}</ul>`;
+const picks = (list, on) => html`<ul class="rows">${list.map(([x, t]) => html`<li class="imp"><label class="check"><input type="checkbox" name="travel" value="${x.id} ${t.id}" ${on ? 'checked' : ''}><span class="what"><span>${t.description}</span><small class="dim">${formatDate(boughtOn(t))}</small></span></label>${money(t.amount)}</li>`)}</ul>`;
 export const TRIP_FORMS = {
   trip: {
-    open: (s, { id = null }) => { const x = find(s, id); return form(x ? 'Editar viaje' : 'Nuevo viaje', html`${fields(x)}${!x && html`<p class="dim">Puede ser un viaje pasado o uno que todavía estáis pagando.</p>`}`, 'Guardar', x && button('Borrar', 'trip-remove', { id }, 'btn neg')); },
+    open: (s, { id = null }) => { const x = find(s, id); return form(x ? 'Editar viaje' : 'Nuevo viaje', html`${fields(s, x)}${!x && html`<p class="dim">Puede ser un viaje pasado o uno que todavía estáis pagando.</p>`}`, 'Guardar', x && button('Borrar', 'trip-remove', { id }, 'btn neg')); },
     draft: (s, { id = null }) => ({ id: id ?? newId() }),
     save: (s, f, { id }) => ({ changes: saveTrip(s.model, { id, ...typed(f) }), message: 'Viaje guardado' })
   },
@@ -66,7 +74,7 @@ export const TRIP_FORMS = {
   'trip-review': {
     open(s, { id = null }) {
       const trips = s.trips.list.filter(x => id ? x.id === id : s.tripIdeas.some(i => i.trip.id === x.id)); if (!trips.length) return gone();
-      const groups = trips.map(x => ({ x, sure: s.tripIdeas.filter(i => i.trip.id === x.id).map(i => [x, i.t]), rest: duringTrip(s.model, x).map(t => [x, t]) })), title = id ? `Gastos de ${trips[0].name}` : 'Gastos de viajes', none = groups.every(g => !g.sure.length && !g.rest.length), elsewhere = html`<p class="dim">¿Falta alguno de otras fechas? Ábrelo en Movimientos y elige el viaje.</p>`;
+      const groups = trips.map(x => ({ x, sure: s.tripIdeas.filter(i => i.trip.id === x.id).map(i => [x, i.t]), rest: duringTrip(s.model, x).map(t => [x, t]) })), title = id ? `Gastos de ${trips[0].name}` : 'Gastos de viajes', none = groups.every(g => !g.sure.length && !g.rest.length), elsewhere = html`<p class="dim">¿Falta alguno de otras fechas? Ábrelo en Movimientos y elige el viaje: vale cualquier día.</p>`;
       if (none) return html`<h2 id="dlg-t">${title}</h2><p>No hay más gastos en esas fechas ni reservas que lo parezcan.</p>${elsewhere}<div class="acts">${button('Cerrar', 'close')}</div>`;
       return form(title, html`<p>Marca los que son del viaje. Ninguna cifra cambia: solo se verán aparte en el resumen de su mes.</p>${groups.map(g => html`${!id && html`<h3>${g.x.name}</h3>`}${g.sure.length > 0 && html`<h3>Parecen del viaje</h3>${picks(g.sure, true)}`}${g.rest.length > 0 && html`<h3>Otros gastos de esas fechas</h3>${picks(g.rest, false)}`}`)}${elsewhere}`, 'Guardar', groups.reduce((n, g) => n + g.sure.length + g.rest.length, 0) > 3 && button('Marcar todos', 'pick-all'));
     },
