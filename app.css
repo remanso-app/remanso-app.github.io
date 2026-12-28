@@ -4,7 +4,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 :root[data-modo=light]{color-scheme:light}:root[data-modo=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;overscroll-behavior-y:contain}
+html,body{margin:0;overscroll-behavior-y:contain}html:has(dialog:modal){overflow:hidden}
 body{background:var(--sun);color:var(--ink);font:16px/1.5 Fredoka,'Trebuchet MS',sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
 h1,h2,h3,p,ul,dl,dd,figure{margin:0;padding:0}ul{list-style:none}
 h1{font:600 30px/1.1 var(--head)}h2{font:600 21px/1.2 var(--head)}h3{font:600 16px/1.3 Fredoka,'Trebuchet MS',sans-serif}
@@ -51,7 +51,7 @@ label{display:grid;gap:6px;font-weight:500;font-size:15px}
 .eq{background:var(--soft);border-radius:12px;padding:20px}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th{font-weight:500;color:var(--dim);font-size:14px;text-align:right;padding:8px 0 8px 16px}td{padding:12px 0 12px 16px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left;padding-left:0}
 .set{margin-top:12px}.set>li{display:grid;grid-template-columns:1fr auto;gap:2px 16px;align-items:center;padding:15px 0;border-top:1px solid var(--line)}
-dialog{border:0;border-radius:18px 18px 0 0;padding:24px 20px calc(24px + env(safe-area-inset-bottom,0px));width:100%;max-width:520px;max-height:92dvh;margin:auto auto 0;background:var(--bg);color:var(--ink)}dialog::backdrop{background:#1a0c1fb0}
+dialog{border:0;border-radius:18px 18px 0 0;padding:24px 20px calc(24px + env(safe-area-inset-bottom,0px));width:100%;max-width:520px;max-height:92dvh;margin:auto auto 0;background:var(--bg);color:var(--ink);overscroll-behavior:contain}dialog::backdrop{background:#1a0c1fb0}
 dialog form{display:grid;gap:16px;margin-top:18px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #toast{position:fixed;left:16px;right:16px;bottom:96px;max-width:420px;margin:auto;background:var(--ink);color:var(--bg);padding:14px 18px;border-radius:10px;font-weight:500}#toast:empty{display:none}
 #tabs{position:fixed;inset:auto 0 0;display:grid;grid-template-columns:repeat(5,1fr);background:var(--bg);border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px));z-index:2}
