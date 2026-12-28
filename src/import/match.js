@@ -5,6 +5,7 @@ import { addDays, formatDate } from '../domain/dates.js';
 import { occurrences } from '../domain/recurrence.js';
 import { periodOf } from '../domain/periods.js';
 import { alike, buildBook, guess, payeeKey, realPayee } from './classify.js';
+import { lacksCard } from './card.js';
 import { ownBook } from './own.js';
 import { plain } from './values.js';
 import { sellsAll } from './shops.js';
@@ -23,7 +24,7 @@ export const BETWEEN = 5, MINIMUM = 1000;
  * what: '' | 'c:<categoría>' | 'r:<categoría>' (devolución) | 't:<cuenta>' (dinero entre cuentas propias).
  * Un archivo con varias cuentas añade a cada fila lo que dice de ella: pair (su categoría), hint (la de la familia que le corresponde), own (es dinero entre cuentas propias) y to (en cuál está la otra mitad). Una captura añade near: la cuenta propia que se llama así, o null.
  * Si la cuenta está desactivada (aside), se guarda su historial sin más: no se le buscan pagos previstos ni le afectan los meses cerrados, y en las demás cuentas no se añade nada.
- * Cada fila sale con state: 'skip' | 'known' | 'fill' (ya está, pero le falta la categoría que trae el archivo) | 'note' (ya está, y solo se le añade el número de la otra cuenta) | 'join' | 'expected' | 'pair' | 'new'.
+ * Cada fila sale con state: 'skip' | 'known' | 'fill' (ya está, pero le falta la categoría que trae el archivo) | 'note' (ya está, y solo se le añade a la nota lo que le falta: el concepto, que se pagó con tarjeta o el número de la otra cuenta) | 'join' | 'expected' | 'pair' | 'new'.
  */
 export function planImport(model, { statement, accountId, investmentId = null, choices = new Map(), tails = new Map() }) {
   const { data, today } = model, account = data.accounts.find(a => a.id === accountId), aside = isOff(account), book = buildBook(data), used = new Set(), found = new Map(), rows = statement.rows, periods = [...model.periods, model.next];
@@ -66,7 +67,11 @@ export function planImport(model, { statement, accountId, investmentId = null, c
   const out = rows.map(row => {
     const reason = skip(row), hit = found.get(row.n), choice = choices.get(row.n) ?? {}, base = { row, n: row.n, aside, state: hit?.state ?? 'new', target: hit?.target ?? null, each: row.amount < 0 && sellsAll(realPayee(row)), on: false, what: '', reason: null, problem: null, key: `${row.amount < 0 ? '-' : '+'}${payeeKey(realPayee(row))}` }; if (base.each) base.key += ` ${row.n}`;
     if (reason) return { ...base, state: 'skip', reason, early: !row.skip && early(row) };
-    if (base.state === 'known') { const { type, categoryId, budgetDate } = hit.target, id = row.pair !== undefined && hit.sure && !row.own && !row.to && !categoryId && ['income', 'expense'].includes(type) && !closed(budgetDate) && guess(row, book, type).id, what = choice.what ?? `c:${id}`; return id ? { ...base, state: 'fill', what, on: choice.on ?? what !== '' } : row.iban && hit.sure && tails.get(row.iban) !== accountId && !otherTail(hit.target.notes) && !closed(budgetDate) ? { ...base, state: 'note', on: true } : base; }
+    if (base.state === 'known') {
+      const { type, categoryId, budgetDate, notes } = hit.target; if (!hit.sure || closed(budgetDate)) return base;
+      const id = row.pair !== undefined && !row.own && !row.to && !categoryId && ['income', 'expense'].includes(type) && guess(row, book, type).id, what = choice.what ?? `c:${id}`, number = Boolean(row.iban) && tails.get(row.iban) !== accountId && !otherTail(notes), text = !notes && Boolean(row.text), card = lacksCard(text ? { ...hit.target, notes: row.text.slice(0, 300) } : hit.target, row.kind);
+      return id ? { ...base, state: 'fill', what, on: choice.on ?? what !== '', card, text } : number || card || text ? { ...base, state: 'note', on: true, number, card, text } : base;
+    }
     const has = hit?.target.categoryId, proposed = has ?? (!row.own && ['income', 'expense', undefined].includes(hit?.target.type) ? category(row) : null), own = !hit && (row.invest ? investmentId : (tails.get(row.iban) !== accountId && tails.get(row.iban)) || row.to || adds(row));
     base.what = (choice.what?.startsWith('e:') ? null : choice.what) ?? (own ? `t:${own}` : proposed ? `${row.amount > 0 && book.kinds.get(proposed) === 'expense' ? 'r' : 'c'}:${proposed}` : '');
     // Se sabe la categoría pero no la subcategoría: se señala para que la elija la persona.

@@ -27,7 +27,7 @@ test('si solo un banco da el número, sirve para unir la parte del otro', async 
 });
 test('a lo que ya estaba solo se le añade el número, y deshacer lo quita', async () => {
   const h = await family(), rows = tail => [['2027-03-02', 'Tienda', -eur(20), tail]]; await h.load('Común', rows(null)); await h.own('Bruno', B); const before = JSON.stringify([h.now, h.saldo('Común'), h.saldo('Bruno')]), plan = h.plan('Común', rows('2222222222')); assert.deepEqual(plan.rows.map(r => [r.state, r.on]), [['note', true]]);
-  const made = importChanges(h.model, plan); assert.deepEqual([made.count, made.numbered], [0, 1]); await h.do(made.changes); assert.equal(otherTail(h.one('Tienda').notes), '2222222222'); assert.equal(JSON.stringify([h.now, h.saldo('Común'), h.saldo('Bruno')]), before, 'ninguna cifra cambia'); assert.equal(h.plan('Común', rows('2222222222')).rows[0].state, 'known');
+  const made = importChanges(h.model, plan); assert.deepEqual([made.count, made.completed], [0, 1]); await h.do(made.changes); assert.equal(otherTail(h.one('Tienda').notes), '2222222222'); assert.equal(JSON.stringify([h.now, h.saldo('Común'), h.saldo('Bruno')]), before, 'ninguna cifra cambia'); assert.equal(h.plan('Común', rows('2222222222')).rows[0].state, 'known');
   await h.do(undoImport(h.p, h.model, made.batchId)); assert.equal(h.one('Tienda').notes, null);
 });
 test('en un mes cerrado no se toca nada', async () => { const h = await family(), rows = t => [['2027-02-10', 'Tienda', -eur(20), t]]; await h.load('Común', rows(null)); await closePeriod(h.p, h.model, 0); assert.equal(h.plan('Común', rows(OUT)).rows[0].state, 'known'); });

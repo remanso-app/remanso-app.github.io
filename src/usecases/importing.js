@@ -5,7 +5,7 @@ import { withOther } from '../domain/iban.js';
 import { formatDate } from '../domain/dates.js';
 import { periodOf } from '../domain/periods.js';
 import { plain } from '../import/values.js';
-import { withCard } from '../import/card.js';
+import { lacksCard, withCard } from '../import/card.js';
 import { realPayee } from '../import/classify.js';
 import { budgetDateFor, reserveBalance } from './movements.js';
 import { follow } from './salaries.js';
@@ -13,6 +13,8 @@ import { leftAlone } from './transfers.js';
 import { assertSpends } from './misplaced.js';
 
 const change = (table, record) => ({ table, op: record.version ? 'update' : 'create', record }), cut = (t, n) => t ? t.slice(0, n) : null;
+/** La nota de lo que ya estaba, con el concepto si estaba vacía y con que se pagó con tarjeta si no lo decía. */
+const completed = ({ card, text, row, target }) => { const notes = text ? cut(row.text, 300) : target.notes; return card ? withCard(notes, row.kind) : notes; };
 
 /**
  * Fecha con la que contará una fila de la revisión. Un previsto que se paga unos días antes o después sigue contando para su mes, y un sueldo de final de mes, para el siguiente.
@@ -35,10 +37,10 @@ export function importChanges(model, plan, { fileName = '', profile = null, begi
   for (const r of rows) {
     const { row, state, target: t, what, before, alone } = r, budgetDate = countsOn(model, r), [mode, ref] = [what[0], what.slice(2) || null], name = realPayee(row), base = { bankDate: row.date, status: 'posted', amount: row.amount, importBatchId: batchId }, category = ['c', 'r'].includes(mode) ? ref : null;
     const fresh = { ...base, accountId: account.id, budgetDate, description: cut(name, 300) || 'Movimiento', merchant: cut(name, 120), notes: withOther(row.amount < 0 ? withCard(cut(row.text, 300), row.kind) : cut(row.text, 300), row.iban) };
-    if (state === 'note') changes.push(change('Transactions', { ...t, notes: withOther(t.notes, row.iban) }));
-    else if (state === 'fill') changes.push(change('Transactions', follow(model, t, { ...t, categoryId: category, notes: withOther(t.notes, row.iban) })));
+    if (state === 'note') changes.push(change('Transactions', { ...t, notes: withOther(completed(r), r.number ? row.iban : null) }));
+    else if (state === 'fill') changes.push(change('Transactions', follow(model, t, { ...t, categoryId: category, notes: withOther(completed(r), row.iban) })));
     else if (state === 'join') {
-      changes.push(change('Transactions', { ...t, ...base, budgetDate: t.status === 'posted' ? t.budgetDate : budgetDate, ...(t.type === 'transfer' ? { notes: withOther(t.notes, row.iban) } : { categoryId: t.categoryId ?? category, merchant: t.merchant ?? cut(name, 120), notes: withOther(t.notes ?? cut(row.text, 300), row.iban) }) }));
+      changes.push(change('Transactions', { ...t, ...base, budgetDate: t.status === 'posted' ? t.budgetDate : budgetDate, ...(t.type === 'transfer' ? { notes: withOther(t.notes, row.iban) } : { categoryId: t.categoryId ?? category, merchant: t.merchant ?? cut(name, 120), notes: withOther(lacksCard(t, row.kind) ? withCard(t.notes ?? cut(row.text, 300), row.kind) : t.notes ?? cut(row.text, 300), row.iban) }) }));
       const use = model.data.reserveMovements.find(m => m.kind === 'use' && m.transactionId === t.id); if (use && use.amount > Math.abs(row.amount)) changes.push(change('ReserveMovements', { ...use, amount: Math.abs(row.amount) }));
     } else if (state === 'expected') {
       const id = newId(); changes.push(change('Transactions', { ...fresh, id, expectedDate: t.expectedDate, type: t.type, description: t.description, categoryId: t.categoryId ?? category, incomeRuleId: t.incomeRuleId ?? null, recurringExpenseId: t.recurringExpenseId ?? null }));
@@ -53,7 +55,7 @@ export function importChanges(model, plan, { fileName = '', profile = null, begi
   if (changes.some(c => c.table === 'Transactions' && c.record.type === 'expense' && c.record.accountId === account.id)) assertSpends(model, account.id);
   const result = balanceAfter(model, account, changes, statement.to);
   if (statement.closing !== null && result === statement.closing) changes.push(change('BalanceChecks', { accountId: account.id, date: statement.to, balance: statement.closing }));
-  const filled = rows.filter(r => r.state === 'fill').length, numbered = rows.filter(r => r.state === 'note').length; return { changes, batchId, count: rows.length - filled - numbered, filled, numbered };
+  const filled = rows.filter(r => r.state === 'fill').length, noted = rows.filter(r => r.state === 'note').length; return { changes, batchId, count: rows.length - filled - noted, filled, completed: noted };
 }
 /** Saldo que tendría la cuenta en una fecha si se guardaran esos cambios. */
 export function balanceAfter(model, account, changes, date) {

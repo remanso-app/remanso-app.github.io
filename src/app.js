@@ -469,7 +469,7 @@ async function savePapers() {
   try { for (const x of list) { arch.progress = `Guardando ${n + 1} de ${list.length}…`; repaper(); await keepPaper(x); n++; prepare(); } } catch (e) { Object.assign(arch, { error: `${n ? `${n === 1 ? '1 guardado' : `${n} guardados`}. ` : ''}${explain(e)}`, folder: e instanceof FolderError ? e.folder : null }); }
   arch.progress = ''; memory.folder = null; if (memory.arch !== arch || !state.data) return; if (!arch.error && !states(s, arch).some(i => !i.done)) memory.arch = null; if (n && !arch.error) say(n === 1 ? '1 extracto guardado en Drive' : `${n} extractos guardados en Drive`); if (view === 'extractos') draw(!memory.arch);
 }
-const said = ({ count, filled, numbered }) => [count === 1 ? '1 movimiento guardado' : count > 1 && `${count} movimientos guardados`, filled === 1 ? '1 categoría puesta' : filled > 1 && `${filled} categorías puestas`, numbered && `${numbered === 1 ? '1 número de cuenta apuntado' : `${numbered} números de cuenta apuntados`}`].filter(Boolean).join(', ');
+const said = ({ count, filled, completed }) => [count === 1 ? '1 movimiento guardado' : count > 1 && `${count} movimientos guardados`, filled === 1 ? '1 categoría puesta' : filled > 1 && `${filled} categorías puestas`, completed && `${completed === 1 ? '1 ya guardado completado' : `${completed} ya guardados completados`}`].filter(Boolean).join(', ');
 /** Pasa a la siguiente cuenta del archivo o, si era la última, termina. */
 function nextAccount() {
   const { imp } = memory; imp.from = imp.start.date || imp.from; if (imp.at < imp.queue.length - 1) { imp.at++; openAccount(s, imp); return draw(true); }
@@ -483,7 +483,7 @@ async function saveImport() {
     sent = imp.sent = importChanges(imp.model, imp.plan, { fileName: imp.name, profile: imp.shots ? null : profileOf(s, imp), begin: [...(imp.begin?.changes ?? []), ...(imp.set ? rememberGathered(s.model, imp.who, imp.pairs, imp.format) : [])] });
   }
   const at = periodOf(s.model.periods, imp.statement.to)?.from; await store(() => state.data.get('ImportBatches', sent.batchId) || state.data.commit(sent.changes), said(sent), true);
-  if (imp.set) { imp.saved += sent.count + sent.filled + sent.numbered; if (imp.at < imp.queue.length - 1) return nextAccount(); }
+  if (imp.set) { imp.saved += sent.count + sent.filled + sent.completed; if (imp.at < imp.queue.length - 1) return nextAccount(); }
   if (pdf && !await savePdf(pdf, said(sent), imp)) return;
   Object.assign(memory, { imp: null, lastAccount: imp.accountId, filter: 'todos', query: '' }); const i = s.model.periods.findIndex(p => p.from === at); if (i >= 0 && !imp.aside) setPagerIndex(i); location.hash = !imp.aside ? 'movimientos' : imp.set ? 'cuentas' : `cuenta/${imp.accountId}`;
 }

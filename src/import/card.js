@@ -15,3 +15,5 @@ export function boughtOn(t) {
 }
 /** La nota de un movimiento importado, con lo que dice la columna del tipo si fue con tarjeta y el texto no lo cuenta. */
 export const withCard = (notes, kind) => !byCard({ notes: kind }) || byCard({ notes }) || (notes ?? '').length > 900 ? notes || null : [notes, NOTE].filter(Boolean).join('. ');
+/** Un gasto ya guardado que no dice cómo se pagó, y el archivo dice que con tarjeta. */
+export const lacksCard = (t, kind) => t.type === 'expense' && !byCard(t) && !notByCard(t) && withCard(t.notes, kind) !== (t.notes || null);
