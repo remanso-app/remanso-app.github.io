@@ -37,7 +37,7 @@ import { VIEWS, gate, link, navigation, reauth, tabs } from './ui/views.js';
 import { screen } from './ui/screen.js';
 import { monthIn, DUE_FORMS, dueTitle } from './ui/dues.js';
 import { nextQuestion, OWN_FORMS, ownStart } from './ui/own.js';
-import { tapDay, turnMonth } from './ui/range.js';
+import { openRange, tapDay, turnMonth } from './ui/range.js';
 import { fitTrip, fitWho, TRIP_FORMS } from './ui/trips.js';
 import { removeTrip } from './usecases/trips.js';
 import { markPaid, pinNew, removeDue, unmarkPaid } from './usecases/dues.js';
@@ -235,7 +235,7 @@ const ACTIONS = {
   'use-list': b => { const f = $('#form'); f.querySelectorAll('[data-asked]').forEach(x => { x.closest('li, label').querySelector('input').value = x.dataset.asked; x.remove(); }); b.closest('.why').remove(); fit(); },
   'budget-list': () => openForm('budget-list', { list: form?.name === 'budget-review' && $('#dlg').open ? form.data.list : '' }),
   salaries: () => openForm('salaries', {}), 'salary-moves': () => openForm('salary-moves', {}), 'first-salary': () => openForm(s.firstPay?.found.length ? 'first-salary' : 'write-salary', {}), 'write-salary': () => openForm('write-salary', {}), 'no-first-salary': () => change(() => noFirstSalary(s.model), 'De acuerdo, no se volverá a proponer'),
-  'range-day': b => { tapDay(b); settled(); }, 'range-month': b => turnMonth(b),
+  'range-open': b => openRange(b), 'range-day': b => { tapDay(b); settled(); }, 'range-month': b => turnMonth(b),
   trip: b => openForm('trip', { id: b.dataset.id }), 'trip-moves': b => openForm('trip-moves', { id: b.dataset.id }), 'trip-review': b => openForm('trip-review', { id: b.dataset.id }),
   'trip-remove': b => confirm('¿Borrar este viaje? Sus gastos se quedan en su mes, sin la marca.') && change(() => removeTrip(s.model, b.dataset.id), 'Viaje borrado'),
   // Parte del sueldo. En los botones de un mes, id lleva la persona y el primer día del mes.
@@ -349,7 +349,7 @@ function pointOut(e) {
   const field = e.at && $('#form')?.elements[e.at]; if (!(field instanceof HTMLElement) || field.closest('[hidden]')) return false;
   const note = document.createElement('p'), clash = form.name === 'category' && form.data.category && e.clash; note.className = 'neg trouble'; note.id = 'trouble'; note.setAttribute('role', 'alert');
   render(note, html`${explain(e)}${clash && html` ${button('Unir las dos', 'join-category', { id: e.clash }, 'link')}`}`);
-  const seen = field.type === 'hidden' ? field.previousElementSibling : field, fold = field.closest('details'); if (fold) fold.open = true; (field.closest('li, label') ?? field).after(note); field.setAttribute('aria-invalid', 'true'); field.setAttribute('aria-describedby', 'trouble'); seen.focus({ preventScroll: true }); seen.scrollIntoView({ block: 'center' }); return true;
+  const seen = field.type === 'hidden' ? field.closest('.range')?.querySelector('.when') ?? field.previousElementSibling : field, fold = field.closest('details'); if (fold) fold.open = true; (field.closest('li, label') ?? field).after(note); field.setAttribute('aria-invalid', 'true'); field.setAttribute('aria-describedby', 'trouble'); seen.focus({ preventScroll: true }); seen.scrollIntoView({ block: 'center' }); return true;
 }
 /** Quita el aviso cuando ya se ha corregido. */
 function settled() { $('.trouble')?.remove(); $('#form [aria-invalid]')?.removeAttribute('aria-invalid'); }

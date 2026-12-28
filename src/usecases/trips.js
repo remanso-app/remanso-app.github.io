@@ -16,7 +16,7 @@ function put({ data }, key, value) { const old = data.configRows.find(r => r.key
 /** who: quién viaja, vacío si es toda la familia. accounts: con qué cuentas paga. */
 export function saveTrip(model, { id, name, from, to, who = '', accounts = [] }) {
   const called = String(name ?? '').trim().slice(0, 40); if (!called) throw new AppError('Escribe un nombre para el viaje.', { at: 'tripName' });
-  if (!isDate(from ?? '')) throw new AppError('Elige en el calendario el primer día.', { at: 'tripFrom' }); if (!isDate(to ?? '') || to < from) throw new AppError('Falta el último día: tócalo en el calendario.', { at: 'tripTo' });
+  if (!isDate(from ?? '')) throw new AppError('Elige las fechas del viaje.', { at: 'tripFrom' }); if (!isDate(to ?? '') || to < from) throw new AppError('Falta el último día del viaje.', { at: 'tripTo' });
   return put(model, TRIP + id, JSON.stringify({ name: called, from, to, ...(who.trim() ? { who: who.trim().slice(0, 40), accounts: accounts.slice(0, 30) } : {}) }));
 }
 /** Borra el viaje y sus marcas. Los gastos se quedan como están. */

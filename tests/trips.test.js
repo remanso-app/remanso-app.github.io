@@ -76,3 +76,9 @@ test('un solo selector: primer día, último día y los de en medio', () => {
   let r = pickDay({}, '2027-03-30'); assert.deepEqual(r, { from: '2027-03-30', to: '' }); assert.deepEqual(pickDay(r, '2027-03-28'), { from: '2027-03-28', to: '' }, 'si el segundo es anterior, se empieza por él'); r = pickDay(r, '2027-04-02'); assert.deepEqual(r, { from: '2027-03-30', to: '2027-04-02' }); assert.deepEqual(pickDay(r, '2027-04-01'), { from: '2027-04-01', to: '' }, 'con los dos puestos, se empieza de nuevo'); assert.deepEqual(pickDay({ from: '2027-03-30', to: '' }, '2027-03-30'), { from: '2027-03-30', to: '2027-03-30' });
   const march = cells('2027-03-01', r), april = cells('2027-04-01', r), at = (l, d) => l.find(c => c?.date === d)?.part; assert.equal(march[0].date, '2027-03-01'); assert.equal(april.findIndex(Boolean), 3, 'empieza en jueves'); assert.deepEqual([at(march, '2027-03-29'), at(march, '2027-03-30'), at(march, '2027-03-31'), at(april, '2027-04-01'), at(april, '2027-04-02'), at(april, '2027-04-03')], ['', 'first', 'mid', 'mid', 'last', '']);
 });
+
+test('los días del viaje son un campo con las fechas, y el calendario está cerrado hasta que se toca', async () => {
+  globalThis.document ??= { querySelector: () => null }; const { range } = await import('../src/ui/range.js'), field = x => String(range('Días del viaje', x, '2027-03-01')), shown = x => /<button[^>]*data-do="range-open"[^>]*aria-expanded="false"[^>]*>.*?<span>([^<]*)<\/span>/s.exec(field(x))?.[1];
+  assert.equal(shown({ from: '2027-03-10', to: '2027-03-14' }), '10.03.2027 – 14.03.2027'); assert.equal(shown({ from: '2027-03-10', to: '2027-03-10' }), '10.03.2027'); assert.equal(shown(null), 'Elegir fechas');
+  assert.match(field(null), /<div id="range-days" hidden>/); assert.match(field({ from: '2027-03-10', to: '2027-03-14' }), /name="tripTo" value="2027-03-14"/);
+});
