@@ -12,3 +12,14 @@ export function accountHistory({ data, periods: counting, past }, ids) {
     closing += started + sum(list, t => t.amount); return { index: counting.indexOf(period), period, opening, started, closing, list };
   }).filter(m => m.period.to >= first);
 }
+
+/** Días que pueden pasar entre lo que entra y la compra que se hace con ello. */
+const SOON = 7, gap = (a, b) => (Date.parse(b) - Date.parse(a)) / 864e5;
+/** Los mismos movimientos, del último al primero, con cada entrada justo debajo de la compra de valores que se hizo con ella: el mismo importe y hasta 7 días antes. isBuy: ¿es una compra? Solo cambia el orden. */
+export function besideBuys(list, isBuy) {
+  const under = new Map(), taken = new Set();
+  for (const buy of list.filter(t => t.amount < 0 && isBuy(t)).reverse()) {
+    const into = list.filter(t => t.amount === -buy.amount && !isBuy(t) && !taken.has(t) && gap(t.bankDate, buy.bankDate) >= 0 && gap(t.bankDate, buy.bankDate) <= SOON).sort((a, b) => b.bankDate.localeCompare(a.bankDate))[0]; if (into) { under.set(buy, into); taken.add(into); }
+  }
+  return list.filter(t => !taken.has(t)).flatMap(t => under.has(t) ? [t, under.get(t)] : [t]);
+}

@@ -1,7 +1,7 @@
 // Compras de valores: una a una en su cuenta, con la cantidad y el precio. Todos los datos son inventados.
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { MemoryProvider } from '../src/data/memory.js'; import { buildModel, readData } from '../src/domain/model.js'; import { saveMovement } from '../src/usecases/movements.js'; import { importChanges } from '../src/usecases/importing.js';
-import { planImport } from '../src/import/match.js'; import { readBrokerExport } from '../src/import/broker.js'; import { unitsIn, unitsText } from '../src/domain/units.js'; import { formatMoney } from '../src/domain/money.js';
+import { besideBuys } from '../src/domain/history.js'; import { planImport } from '../src/import/match.js'; import { readBrokerExport } from '../src/import/broker.js'; import { unitsIn, unitsText } from '../src/domain/units.js'; import { formatMoney } from '../src/domain/money.js';
 globalThis.ResizeObserver ??= class { observe() {} disconnect() {} }; globalThis.self ??= globalThis; globalThis.dispatchEvent ??= () => true; globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} }); globalThis.document ??= { addEventListener() {}, documentElement: { dataset: {} }, querySelector: () => null };
 const { screen } = await import('../src/ui/screen.js'), { accountMoves, TOGETHER } = await import('../src/ui/accounts.js'), { freshWithin } = await import('../src/ui/find.js');
 
@@ -28,4 +28,10 @@ test('importar otra vez el archivo completa la cantidad y el precio, sin repetir
   const h = await family(); await h.bring(bare); const before = h.balances(), n = h.p.list('Transactions').length; assert.doesNotMatch(h.view('Bróker'), /títulos/);
   assert.deepEqual(await h.bring(ROWS), ['note', 'note']); assert.deepEqual([h.balances(), h.p.list('Transactions').length], [before, n]); assert.match(h.view('Bróker'), /0,43 títulos a 116,2791 €/); assert.deepEqual(h.plan(ROWS).rows.map(r => r.state), ['known', 'known']);
   const t = h.p.list('Transactions').find(x => x.notes?.startsWith('0,43 ')); await h.p.save('Transactions', { ...t, notes: 'Mi nota' }); assert.deepEqual(await h.bring(ROWS), ['known', 'note']); assert.ok(h.p.get('Transactions', t.id).notes.startsWith('Mi nota. 0,43 títulos'));
+});
+test('lo que entra va justo debajo de la compra que se hace con ello', () => {
+  const t = (id, bankDate, amount, buy = false) => ({ id, bankDate, amount, buy }), order = list => besideBuys(list, x => x.buy).map(x => x.id).join(' ');
+  assert.equal(order([t('compra2', '2027-03-10', -50, true), t('café', '2027-03-09', -3), t('entra2', '2027-03-08', 50), t('compra1', '2027-03-03', -50, true), t('pan', '2027-03-02', -2), t('entra1', '2027-03-01', 50)]), 'compra2 entra2 café compra1 entra1 pan');
+  assert.equal(order([t('entra', '2027-03-02', 50), t('compra', '2027-03-02', -50, true)]), 'compra entra', 'el mismo día');
+  const apart = [t('después', '2027-03-20', 50), t('compra', '2027-03-15', -50, true), t('otro', '2027-03-14', 49), t('lejos', '2027-03-01', 50)]; assert.equal(order(apart), 'después compra otro lejos'); assert.equal(order([t('gasto', '2027-03-03', -50), t('x', '2027-03-02', 1), t('entra', '2027-03-01', 50)]), 'gasto x entra', 'un gasto no es una compra de valores');
 });
