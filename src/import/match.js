@@ -95,6 +95,12 @@ export function planImport(model, { statement, accountId, investmentId = null, c
   for (const [, r, state, t, unsure] of pairs.sort((a, b) => a[0] - b[0])) if (open(r) && !used.has(t.id)) take(r, state, t, alike(said(r), t.merchant || t.description), unsure);
 
   const split = r => r.amount < 0 && r.split && [r.split, ...r.split.parts].every(p => book.kinds.get(p.categoryId) === 'expense');
+  // Una devolución no puede ser más de lo que se ha pagado a ese nombre. Si lo es, la categoría de gasto que se propone no vale: es un ingreso.
+  let spent = null; const paid = r => {
+    if (!spent) { spent = new Map(); const add = (name, date, amount) => { const key = payeeKey(name); spent.set(key, [...(spent.get(key) ?? []), [date, -amount]]); }; for (const t of data.transactions) if (t.type === 'expense' && t.amount < 0 && t.status === 'posted') add(t.merchant || t.description, t.bankDate, t.amount); for (const x of rows) if (x.amount < 0 && !x.skip && !found.has(x.n)) add(realPayee(x), x.date, x.amount); }
+    return (spent.get(payeeKey(realPayee(r))) ?? []).reduce((n, [date, amount]) => n + (date <= r.date ? amount : 0), 0);
+  };
+  const proposal = r => { const id = category(r); return aside || r.amount < 0 || !id || book.kinds.get(id) !== 'expense' || ruled(r) || book.kinds.get(book.keys.get(`+${payeeKey(realPayee(r))}`)) === 'expense' || paid(r) >= r.amount ? id : guess(r, book, 'income').id; };
   const out = rows.map(row => {
     const reason = skip(row), hit = found.get(row.n), choice = choices.get(row.n) ?? {}, base = { row, n: row.n, aside, state: hit?.state ?? 'new', target: hit?.target ?? null, each: row.amount < 0 && sellsAll(realPayee(row)), on: false, what: '', reason: null, problem: null, key: `${row.amount < 0 ? '-' : '+'}${payeeKey(realPayee(row))}` }; if (base.each) base.key += ` ${row.n}`;
     if (reason) return { ...base, state: 'skip', reason, early: !row.skip && early(row) };
@@ -104,7 +110,7 @@ export function planImport(model, { statement, accountId, investmentId = null, c
       const lacks = { number, card, text, tags, due: due || card }; if (type === 'expense' && split(row) && !data.sharesOf.partsOf(hit.target).length) return { ...base, ...lacks, state: 'divide', split: row.split, on: choice.on ?? (!categoryId || [row.split.categoryId, ...row.split.parts.map(p => p.categoryId)].includes(categoryId)) };
       return id ? { ...base, ...lacks, state: 'fill', what, on: choice.on ?? what !== '' } : lacks.due ? { ...base, ...lacks, state: 'note', on: true } : base;
     }
-    const has = hit?.target.categoryId, proposed = has ?? (!row.own && ['income', 'expense', undefined].includes(hit?.target.type) ? category(row) : null), to = hit || row.invest ? null : backs.get(row.n) ?? place(row), own = !hit && (row.invest ? investmentId : to?.id);
+    const has = hit?.target.categoryId, proposed = has ?? (!row.own && ['income', 'expense', undefined].includes(hit?.target.type) ? proposal(row) : null), to = hit || row.invest ? null : backs.get(row.n) ?? place(row), own = !hit && (row.invest ? investmentId : to?.id);
     base.what = (choice.what?.startsWith('e:') ? null : choice.what) ?? (own ? `t:${own}` : proposed ? `${row.amount > 0 && book.kinds.get(proposed) === 'expense' ? 'r' : 'c'}:${proposed}` : '');
     // Lo que ha elegido la persona ya no se pregunta.
     base.unsure = aside ? null : hit?.unsure || (choice.what === undefined && to?.unsure) || null; base.returned = Boolean(!hit && backs.has(row.n) && base.what === `t:${to.id}`);

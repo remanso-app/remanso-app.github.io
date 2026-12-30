@@ -19,6 +19,8 @@ function assertAccount(model, accountId, bankDate) {
   const a = model.data.accounts.find(x => x.id === accountId); if (!a) throw new AppError('Elige una cuenta.', { at: 'accountId' }); assertActive(model, accountId);
   if (bankDate && bankDate < a.openingDate) throw new AppError(`«${a.name}» empieza el ${formatDate(a.openingDate)}. Lo anterior ya está en su saldo inicial.`);
 }
+/** ¿Se puede pasar de gasto a ingreso o al revés? Un pago que trajo el banco, no: no ha entrado ningún dinero. */
+export const canFlip = t => ['income', 'expense'].includes(t?.type) && !(t.importBatchId && t.amount < 0);
 /** Fecha presupuestaria para que un movimiento cuente en el periodo elegido, conservando la fecha del banco. */
 export const budgetDateFor = (date, period) => date < period.from ? period.from : date > period.to ? period.to : date;
 
@@ -40,9 +42,10 @@ export function saveMovement(model, input) {
     const leg = (prev, accountId, amount) => change('Transactions', { ...(prev ?? { id: newId() }), ...own(prev), type: 'transfer', transferId, accountId, amount, categoryId: null });
     return [leg(out, input.accountId, -input.amount), leg(into, input.toAccountId, input.amount)];
   }
-  const id = input.id ?? newId(), amount = input.type === 'income' || input.refund ? input.amount : -input.amount;
+  // Lo que el banco dice que entró sigue entrando: como gasto, es una devolución.
+  const turned = Boolean(old) && old.type !== input.type && ['income', 'expense'].includes(old.type), id = input.id ?? newId(), amount = input.type === 'income' || input.refund || (turned && old.importBatchId && old.amount > 0) ? input.amount : -input.amount;
   const { categoryId, parts } = readySplit(input.amount, input.categoryId || null, input.type === 'expense' ? input.parts ?? [] : []);
-  const tx = { ...(old ?? {}), id, ...common, type: input.type, accountId: input.accountId, amount, description: input.description, categoryId, merchant: input.merchant || null, incomeRuleId: input.incomeRuleId ?? old?.incomeRuleId ?? null, recurringExpenseId: input.recurringExpenseId ?? old?.recurringExpenseId ?? null };
+  const tx = { ...(old ?? {}), id, ...common, type: input.type, accountId: input.accountId, amount, description: input.description, categoryId, merchant: input.merchant || null, incomeRuleId: input.incomeRuleId ?? (turned ? null : old?.incomeRuleId) ?? null, recurringExpenseId: input.recurringExpenseId ?? (turned ? null : old?.recurringExpenseId) ?? null };
   const changes = [change('Transactions', tx), ...(input.parts || input.type !== 'expense' ? setParts(model, id, parts) : [])], use = data.reserveMovements.find(m => m.kind === 'use' && m.transactionId === id);
   const reserveId = input.type === 'expense' && !input.refund ? input.reserveId || null : null;
   if (reserveId) {
