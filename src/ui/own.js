@@ -7,6 +7,7 @@ import { formatMoney, moneyInput } from '../domain/money.js';
 import { formatDate } from '../domain/dates.js';
 import { AppError } from '../data/errors.js';
 import { OUTSIDE, remember, settlePairs } from '../usecases/transfers.js';
+import { joinedPairs } from '../usecases/joined.js';
 import { checked, compare } from '../usecases/square.js';
 import { drift, fixDrift, originOf, plainSum } from '../usecases/origin.js';
 
@@ -106,6 +107,16 @@ export const OWN_FORMS = {
   },
   'own-done': {
     open: s => html`<h2 id="dlg-t">Hecho</h2><p>Ahora compara cada cuenta con el saldo que ves en tu banco. Si alguna no cuadra, la app te dirá por qué puede ser.</p>${undo(s)}<div class="acts below">${button('Comparar con el banco', 'square-list', {}, 'btn main')}${button('Cerrar', 'close')}</div>`,
+    draft: () => ({})
+  },
+  /** Todo lo que está unido, con las dos partes a la vista y lo que extraña primero. Solo se mira: para cambiar uno, se abre. */
+  'own-joined': {
+    open(s) {
+      const all = joinedPairs(s.model, s.users.map(u => u.name)), one = g => html`<li class="joined"><ul class="legs">${side(s, g.out)}${side(s, g.into)}</ul>${g.why === 'bank' ? html`<p class="dim">El banco de «${nameOf(s, g.absent)}» no lo trae: lo añadió la app.</p>` : g.why === 'text' && html`<p class="dim">«${g.strange}» no parece una cuenta vuestra.</p>`}${g.list.length === 1 ? button('Abrir', 'movement', { id: s.shown(g.out) }, 'link') : html`<details><summary>Ver los ${g.list.length}, ${formatMoney(g.total)} en total</summary><ul class="rows">${g.list.map(({ out, into }) => html`<li class="mov">${button(html`<span></span><span class="what"><span>${formatDate(out.bankDate)}</span>${out.bankDate !== into.bankDate && html`<small class="dim">Llegó el ${formatDate(into.bankDate)}</small>`}</span>${money(into.amount)}`, 'movement', { id: s.shown(out) }, '')}</li>`)}</ul></details>`}</li>`;
+      const part = (why, title, note) => { const list = all.filter(g => g.why === why), n = list.reduce((a, g) => a + g.list.length, 0); return n > 0 && (why ? html`<h3>${title} (${n})</h3><p class="dim">${note}</p><ul class="below">${list.map(one)}</ul>` : html`<details class="below"><summary>${title} (${n})</summary><ul class="below">${list.map(one)}</ul></details>`); };
+      return html`<h2 id="dlg-t">Traspasos unidos</h2>${!all.length ? html`<p>Todavía no hay ninguno.</p>` : html`<p>Cada uno, con lo que pone en las dos cuentas. Si no es el mismo dinero, ábrelo y pulsa «Separar». Las compras de valores no salen aquí.</p>${!all.some(g => g.why) && html`<p class="note-line">Ninguno extraña.</p>`}`}
+        ${part('bank', 'Falta en uno de los bancos', 'La app apuntó la otra parte, pero el extracto de esa cuenta no la tiene. Puede descuadrar su saldo.')}${part('text', 'Puede ser un gasto o un ingreso', 'Coinciden el importe y la fecha, pero el texto de uno no parece vuestro.')}${part(null, 'Los demás, sin nada extraño')}<div class="acts below">${button('Cerrar', 'close')}</div>`;
+    },
     draft: () => ({})
   },
   /** Qué cuenta se compara con su banco. */

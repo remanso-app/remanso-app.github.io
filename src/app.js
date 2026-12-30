@@ -194,7 +194,7 @@ const ACTIONS = {
   'noted-ok': () => { const seen = s.noted.map(x => x.t.id); return change(() => notedDone(s.model, seen), 'Repasado'); },
   'delete-movement': b => { const t = s.find(b.dataset.id); return confirm(t.type === 'transfer' ? '¿Borrar la transferencia en las dos cuentas?' : `¿Borrar «${t.description}»?`) && change(() => deleteMovement(s.model, t.id), 'Movimiento borrado', true); },
   // Al empezar se vuelve a preguntar lo que se dejó para después.
-  'own-pairs': () => { for (const [k, a] of memory.own) if (a.what === 'later') memory.own.delete(k); openForm(nextQuestion(s) || ownStart(s) === 'own-pairs' ? ownStart(s) : 'own-sum', {}); }, 'own-ask': () => askOwn(), 'own-sum': () => openForm('own-sum', {}),
+  'own-pairs': () => { for (const [k, a] of memory.own) if (a.what === 'later') memory.own.delete(k); openForm(nextQuestion(s) || ownStart(s) === 'own-pairs' ? ownStart(s) : 'own-sum', {}); }, 'own-ask': () => askOwn(), 'own-sum': () => openForm('own-sum', {}), 'own-joined': () => openForm('own-joined', {}),
   'own-answer': b => { const q = nextQuestion(s); if (!q) return askOwn(); const what = b.dataset.id, boxes = [...document.querySelectorAll('#dlg [name=one]')], ids = boxes.length && !['no', 'later'].includes(what) ? boxes.filter(x => x.checked).map(x => x.value) : null; if (ids && !ids.length) return say('Marca al menos un movimiento.'); memory.own.set(q.key, { what, ids }); askOwn(); },
   'own-back': () => { memory.own.delete([...memory.own.keys()].at(-1)); askOwn(); },
   'own-undo': () => confirm('¿Deshacer lo último? Esos movimientos volverán a estar como antes.') && change(() => undoSettled(state.data, s.model), 'Deshecho', true),

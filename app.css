@@ -187,6 +187,7 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--field);border:2p
 .sublimits{margin-top:12px}.sublimits button,.sublimits li>div{display:block;width:100%;padding:4px 0;border:0;background:none;text-align:left}.sublimits .bar{height:12px;border-radius:6px}.sublimits .l{gap:12px}.sublimits .l>:last-child{white-space:nowrap}
 .spend .subs{margin:6px 0 4px;font-size:15px;color:var(--dim)}.spend .subs li{display:flex;justify-content:space-between;gap:12px;padding:3px 0}.spend>li>button .bar{height:14px}
 .legs{display:grid;gap:8px;margin-bottom:4px}.legs li{display:flex;justify-content:space-between;gap:14px;font-weight:600}.legs li>span{min-width:0;overflow-wrap:anywhere}.legs small{display:block;font-weight:400}dialog .imp .what small{display:block}dialog .imp:has(div.check) div.check{cursor:default}dialog .imp:has(div.check) select{margin-left:0}dialog .imp>.num{padding-top:4px}
+.joined{padding:14px 0;border-top:1px solid var(--line)}.joined>p{margin:6px 0 0}.joined>details{margin-top:6px}
 
 /* Elegir y asignar categorías */
 #pick{height:92dvh;padding-top:20px}#pick h2{outline:0;overflow-wrap:anywhere}#pick h3{margin:20px 0 8px}
