@@ -158,7 +158,9 @@ a.acc{text-decoration:none;color:inherit;touch-action:manipulation}.acc b,.acc s
 .seg a{display:grid;place-items:center;min-height:44px;border-radius:9px;text-decoration:none;font-weight:500}.seg [aria-current]{background:var(--ink);color:var(--bg)}.sides{margin:0 0 10px}
 .sheet .months{background:var(--bg);margin-top:26px}.sheet .months+#pager{margin-top:6px}.page>.sums+.rows{margin-top:18px}
 .back{display:inline-flex;align-items:center;gap:4px;min-height:44px;font-weight:600;text-decoration:none;align-self:start;margin-left:-6px}
-.closing{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:end;gap:12px;background:var(--bg);padding:14px 0 10px;border-bottom:2px solid var(--ink)}.closing small{font:500 14px/1.3 Fredoka,'Trebuchet MS',sans-serif;color:var(--dim)}.closing p{text-align:right}.closing p small{display:block}.closing .num{font-size:20px}.month+.month{margin-top:26px}.first-group{padding-top:0}.first-group+.rows{margin-bottom:26px}
+.here{position:sticky;top:0;height:0;z-index:2;margin-inline:-16px}.here button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;height:36px;padding:0 16px;border:0;background:var(--sun);font-weight:600;font-size:15px;text-align:left;visibility:hidden}.here.on button{visibility:visible}.here span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.here .ic{flex:none;width:18px;height:18px;transform:rotate(90deg)}
+@media(min-width:960px){.here{margin-inline:0}.here button{padding:0 28px}}
+.closing{position:sticky;top:36px;z-index:1;display:flex;justify-content:space-between;align-items:end;gap:12px;background:var(--bg);padding:14px 0 10px;border-bottom:2px solid var(--ink)}.closing small{font:500 14px/1.3 Fredoka,'Trebuchet MS',sans-serif;color:var(--dim)}.closing p{text-align:right}.closing p small{display:block}.closing .num{font-size:20px}.month+.month{margin-top:26px}.first-group{padding-top:0}.first-group+.rows{margin-bottom:26px}
 .mov>a{display:grid;grid-template-columns:auto 1fr auto;gap:2px 14px;align-items:center;min-height:44px;text-decoration:none}
 @media(min-width:960px){.sides{display:none}}
 
