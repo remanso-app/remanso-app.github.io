@@ -6,7 +6,7 @@ import { offAccounts } from '../domain/aside.js';
 import { categoryTree } from '../domain/categories.js';
 import { withIcon } from '../domain/icons.js';
 import { formatDate } from '../domain/dates.js';
-import { forecast } from '../domain/forecast.js';
+import { estimateIncome, forecast } from '../domain/forecast.js';
 import { periodOf } from '../domain/periods.js';
 import { chart } from './chart.js';
 import { PERIOD } from './common.js';
@@ -37,9 +37,11 @@ export function screen({ provider, user, model, memory }) {
   // Lo que solo está en cuentas desactivadas se ve al abrir esas cuentas, no en las listas de cada mes.
   const off = offAccounts(data), sides = t => pairs.get(t.transferId) ?? [t], counts = t => sides(t).some(x => !off.has(x.accountId));
   for (const c of data.categories) same.set(c.name, (same.get(c.name) ?? 0) + 1);
-  const investments = new Set(data.accounts.filter(a => a.type === 'investment').map(a => a.id)); let stocks = null, swollen = null, base = null, tried = null, pairsFound = null, book = null, sorting = null, paysFound = null, firstPay, astray = null, noted = null, net = null, trips = null, ideas = null, books = null, review = null; const between = () => new Set(s.likely.pairs.filter(p => p.sure).flatMap(p => [p.out.id, p.into.id]).concat(s.likely.groups.filter(g => g.to).flatMap(g => g.list.map(t => t.id)))); const run = extra => forecast(model.counted, current, now, { months: 11, extra }), usual = () => base ??= run(null), shown = () => memory.extra ? tried ??= run(memory.extra) : usual();
+  const investments = new Set(data.accounts.filter(a => a.type === 'investment').map(a => a.id)); let stocks = null, swollen = null, base = null, tried = null, pairsFound = null, book = null, sorting = null, paysFound = null, firstPay, astray = null, noted = null, net = null, trips = null, ideas = null, books = null, review = null; const between = () => new Set(s.likely.pairs.filter(p => p.sure).flatMap(p => [p.out.id, p.into.id]).concat(s.likely.groups.filter(g => g.to).flatMap(g => g.list.map(t => t.id)))); const guess = estimateIncome(model), run = (extra, amount = guess?.low) => forecast(model.counted, current, now, { months: 11, extra, income: guess && { amount, regular: guess.regular } }), usual = () => base ??= run(null), shown = () => memory.extra ? tried ??= run(memory.extra) : usual();
+  // Las barras cuentan con el mes más bajo; high es lo mismo con un mes normal.
+  const ahead = () => { const bars = shown().slice(0, FUTURE + 1), line = guess && run(memory.extra, guess.usual); return bars.map((p, i) => line ? { ...p, high: line[i].end } : p); };
   const s = {
-    ...memory, provider, user, model, users, chart: chart(), canEdit: provider.capabilities.canEdit, accounts: inOrder(model.accounts, data.config), conflicts: provider.conflicts(), damaged: provider.damaged, checks: provider.list('BalanceChecks'), config: data.config, configRows: provider.list('Config'), unbalanced: !current.ok,
+    ...memory, provider, user, model, users, get chart() { return chart(s.points(), guess); }, canEdit: provider.capabilities.canEdit, accounts: inOrder(model.accounts, data.config), conflicts: provider.conflicts(), damaged: provider.damaged, checks: provider.list('BalanceChecks'), config: data.config, configRows: provider.list('Config'), unbalanced: !current.ok,
     driveUrl: `https://docs.google.com/spreadsheets/d/${encodeURIComponent(provider.documentId)}/edit`,
     uses: new Map(data.reserveMovements.filter(m => m.kind === 'use').map(m => [m.transactionId, m.reserveId])),
     tree, category: id => categories.get(id),
@@ -63,7 +65,7 @@ export function screen({ provider, user, model, memory }) {
     transfers: () => visible.filter(t => t.transferId && counts(t)).sort((a, b) => b.budgetDate.localeCompare(a.budgetDate)),
     find: id => visible.find(t => t.id === id) ?? [...current.due, ...current.ahead].find(t => t.id === id),
     shown: t => (visible.includes(t) ? t : visible.find(x => x.transferId === t.transferId) ?? t).id,
-    points: () => [...model.periods.slice(Math.max(0, model.current - PAST), model.current).map((p, k) => ({ name: p.name, end: model.result(Math.max(0, model.current - PAST) + k).total, past: true })), ...shown().slice(0, FUTURE + 1)],
+    points: () => [...model.periods.slice(Math.max(0, model.current - PAST), model.current).map((p, k) => ({ name: p.name, end: model.result(Math.max(0, model.current - PAST) + k).total, past: true })), ...ahead()],
     /** Gastos e ingresos que parecen el mismo dinero en dos cuentas, y si un movimiento unido se puede separar. */
     get likely() { return pairsFound ??= likelyPairs(model, users.map(u => u.name)); }, get settled() { return lastSettled(provider)?.count ?? 0; }, canSplit: t => canSplit(provider, model, t), turn: (t, type) => turnInto(provider, model, t, type),
     /** Sueldos de final de mes que todavía cuentan para su mes, y el que falta si las cuentas empezaron con este mes. */

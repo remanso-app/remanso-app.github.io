@@ -142,3 +142,10 @@ Para un pago que es un porcentaje de lo que gana cada persona, como una cuota o 
 ## Previsión
 
 Parte del dinero total de hoy y suma ingresos fijos, gastos fijos, movimientos previstos y presupuestos. En cada categoría usa el mayor entre su presupuesto y sus gastos conocidos, subcategorías incluidas, para no contarlos dos veces. Es una estimación y no se guarda.
+
+**Ingresos estimados.** Los ingresos cambian cada mes, así que la previsión no depende de que haya ingresos fijos. `estimateIncome` mira los últimos 6 meses terminados, sin el primero que cuenta, que suele estar a medias, ni los que no tienen ningún ingreso. Hacen falta tres.
+
+- Cuentan los sueldos y las categorías de ingresos que entran todos los meses; con cuatro meses o más puede faltar una vez. No cuentan los traspasos, la bonificación de la tarjeta, las cuentas desactivadas ni los ingresos sueltos.
+- Las barras usan el mes más bajo. La línea usa la mediana.
+- Cada mes futuro se completa hasta la estimación. Los ingresos fijos o previstos que ya la alcanzan no se suman dos veces, y si la superan valen ellos. En el mes actual se descuenta lo que ya ha llegado al banco.
+- Solo existe en la gráfica: no crea movimientos ni pendientes, no cambia «Disponible hoy» y no se guarda.
