@@ -13,26 +13,42 @@ export function readTrades(config) {
   return out;
 }
 /** Un valor del que solo se sabe el nombre se reconoce por él. */
-const named = name => name.trim().slice(0, 45).trim(), same = name => named(name).toLowerCase();
+export const named = name => name.trim().slice(0, 45).trim(), same = name => named(name).toLowerCase();
 const DEAL = /^(?:Compra|Venta) de (.+)$/, AMOUNT = /(\d[\d.]*(?:,\d+)?) títulos?/;
+/** Cuántos días puede separar el banco y otro archivo la misma operación. Menos de media semana: hay compras iguales cada siete días. */
+const NEAR = 3, apart = (a, b) => Math.abs(Date.parse(a.slice(0, 10)) - Date.parse(b.slice(0, 10))) / 864e5;
+/** Lo que alguien escribió a mano mientras no llegaba el archivo. */
+export const BY_HAND = 'mano-';
+/** Junta cada elemento con la operación más parecida: mismo importe y cuenta y, si hace falta, unos días antes o después o en otra cuenta, pero con el mismo nombre. Ninguna se usa dos veces. */
+function pairUp(items, trades) {
+  const out = new Map(), used = new Set(), by = new Map(); for (const x of trades) if (x.cents) by.set(x.cents, [...(by.get(x.cents) ?? []), x]);
+  const ways = [(i, x) => i.account === x.account && apart(i.at, x.at) === 0 && same(i.name) === same(x.name), (i, x) => i.account === x.account && apart(i.at, x.at) === 0, (i, x) => i.account === x.account && apart(i.at, x.at) <= NEAR, (i, x) => apart(i.at, x.at) <= NEAR && same(i.name) === same(x.name)];
+  for (const fits of ways) for (const i of items) { if (out.has(i)) continue; const x = (by.get(i.cents) ?? []).filter(x => !used.has(x) && fits(i, x)).sort((a, b) => apart(i.at, a.at) - apart(i.at, b.at))[0]; if (x) { out.set(i, x); used.add(x); } }
+  return out;
+}
 /**
  * Las compras y ventas que ya están entre los movimientos, con la cantidad en su nota. Las que además vinieron del archivo (stored) no se repiten.
- * links: de cada movimiento, con sus dos partes, a su operación. bare: cuántas no dicen la cantidad o de qué cuenta de inversión son.
+ * links: de cada movimiento, con sus dos partes, a su operación. unclear: las que no dicen la cantidad, { id, account, bank, name, at, cents, covered }; covered: el archivo guardado abarca esa fecha y no la trae.
  */
 export function tradesIn(transactions, accounts, stored = []) {
-  const kinds = new Map(accounts.map(a => [a.id, a.type])), mine = accounts.filter(a => a.type === 'investment'), pairs = new Map(), home = new Map(), codes = new Map(stored.map(t => [same(t.name), t.code])), have = new Map(), key = (account, at, cents) => `${account} ${at.slice(0, 10)} ${cents}`;
-  for (const t of stored) if (t.cents) { const k = key(t.account, t.at, t.cents); have.set(k, [...(have.get(k) ?? []), t.id]); }
+  const kinds = new Map(accounts.map(a => [a.id, a.type])), mine = accounts.filter(a => a.type === 'investment'), pairs = new Map(), home = new Map(), codes = new Map(stored.map(t => [same(t.name), t.code]));
   for (const t of transactions) if (t.transferId) pairs.set(t.transferId, [...(pairs.get(t.transferId) ?? []), t]);
   const deals = transactions.filter(t => t.status === 'posted' && ['transfer', 'adjustment'].includes(t.type) && t.bankDate && kinds.get(t.accountId) !== 'investment' && DEAL.test(t.description)).map(t => ({ t, other: (pairs.get(t.transferId) ?? []).find(x => kinds.get(x.accountId) === 'investment') }));
   for (const { t, other } of deals) if (other) home.set(t.accountId, other.accountId);
-  const list = [], links = new Map(); let bare = 0;
-  for (const { t, other } of deals) {
-    // De una compra anterior al saldo inicial solo está la parte del banco: va a la cuenta de inversión que se usa con él.
-    const account = other?.accountId ?? home.get(t.accountId) ?? (mine.length === 1 ? mine[0].id : null), k = account && key(account, t.bankDate, t.amount), link = id => { links.set(t.id, id); if (other) links.set(other.id, id); }; if (k && have.get(k)?.length) { link(have.get(k).shift()); continue; }
-    const name = DEAL.exec(t.description)[1].trim(), said = AMOUNT.exec(t.notes ?? '') ?? AMOUNT.exec(other?.notes ?? ''), shares = said ? Math.round(Number(said[1].replaceAll('.', '').replace(',', '.')) * SHARE) : 0; if (!account || !shares || name === 'valores') { bare++; continue; }
-    link(t.id); list.push({ id: t.id, account, code: codes.get(same(name)) ?? named(name), name, at: t.bankDate, shares: t.amount < 0 ? shares : -shares, cents: t.amount, moved: false, pays: false });
+  // De una compra anterior al saldo inicial solo está la parte del banco: va a la cuenta de inversión que se usa con él.
+  for (const d of deals) Object.assign(d, { account: d.other?.accountId ?? home.get(d.t.accountId) ?? (mine.length === 1 ? mine[0].id : null), at: d.t.bankDate, cents: d.t.amount, name: DEAL.exec(d.t.description)[1].trim() });
+  const met = pairUp(deals, stored), list = [], links = new Map(), unclear = [], spans = new Map(), days = stored.filter(x => !x.id.startsWith(BY_HAND)); for (const x of days) { const at = x.at.slice(0, 10), [a, b] = spans.get(x.account) ?? [at, at]; spans.set(x.account, [at < a ? at : a, at > b ? at : b]); }
+  for (const d of deals) {
+    const { t, other, account, at, cents, name } = d, hit = met.get(d), link = id => { links.set(t.id, id); if (other) links.set(other.id, id); }; if (hit) { link(hit.id); continue; }
+    const said = AMOUNT.exec(t.notes ?? '') ?? AMOUNT.exec(other?.notes ?? ''), shares = said ? Math.round(Number(said[1].replaceAll('.', '').replace(',', '.')) * SHARE) : 0, span = spans.get(account);
+    if (!account || !shares || name === 'valores') { unclear.push({ id: t.id, account, bank: t.accountId, name, at, cents, covered: Boolean(span && span[0] <= at && at <= span[1]) }); continue; }
+    link(t.id); list.push({ id: t.id, account, code: codes.get(same(name)) ?? named(name), name, at, shares: cents < 0 ? shares : -shares, cents, moved: false, pays: false });
   }
-  return { list, bare, links };
+  return { list, unclear: unclear.sort((a, b) => b.at.localeCompare(a.at)), links };
+}
+/** Las operaciones guardadas. Lo escrito a mano sobra en cuanto llega lo mismo en un archivo. */
+export function storedTrades(config) {
+  const all = readTrades(config), hand = all.filter(x => x.id.startsWith(BY_HAND)); if (!hand.length) return all; const met = pairUp(hand, all.filter(x => !x.id.startsWith(BY_HAND))); return all.filter(x => !met.has(x));
 }
 /** Cómo se sabe el precio de cada valor: { code } de Google, { price, on } a mano, o los dos. */
 export function readQuoting(config) {
@@ -74,7 +90,7 @@ export function holdings(trades) {
 
 /** Los valores con su precio de hoy y las sumas. Lo que no tiene precio no entra en las sumas: priced dice cuántos entran. */
 export function portfolio(config, accounts, live = null, transactions = []) {
-  const names = new Set(accounts.filter(a => a.type === 'investment' && a.status === 'active').map(a => a.id)), rules = readQuoting(config), stored = readTrades(config), { list: known, bare: unclear, links } = tradesIn(transactions, accounts, stored), all = holdings([...stored, ...known].filter(t => names.has(t.account)));
+  const names = new Set(accounts.filter(a => a.type === 'investment' && a.status === 'active').map(a => a.id)), rules = readQuoting(config), stored = storedTrades(config), { list: known, unclear, links } = tradesIn(transactions, accounts, stored), all = holdings([...stored, ...known].filter(t => names.has(t.account)));
   const seen = all.map(h => { const rule = rules.get(h.code) ?? rules.get(named(h.name)) ?? null, now = priceOf(rule, live), value = now ? worthOf(h.shares, now.price) : null; return { ...h, rule, now, value, gain: value === null ? null : value - h.cost, day: dayOf(h.shares, now), far: Boolean(now?.from === 'google' && h.last && (now.price > h.last.price * 1.5 || now.price < h.last.price / 1.5)) }; });
   const held = seen.filter(h => h.shares > 0 || h.waiting > 0).sort((a, b) => (b.value ?? b.cost) - (a.value ?? a.cost) || a.name.localeCompare(b.name, 'es')), gone = seen.filter(h => !(h.shares > 0 || h.waiting > 0));
   const lots = new Map(held.flatMap(h => h.lots.filter(l => l.shares > 0).map(l => [l.id, { h, l }])));

@@ -2,10 +2,11 @@
 import { html } from './html.js';
 import { button, money, sums } from './common.js';
 import { field, form, text } from './forms.js';
+import { AppError } from '../data/errors.js';
 import { formatMoney } from '../domain/money.js';
 import { asOf, formatDate, shortDate } from '../domain/dates.js';
 import { dayOf, googlePage, SHARE, worthOf } from '../domain/holdings.js';
-import { saveQuote } from '../usecases/holdings.js';
+import { saveQuote, writeShares } from '../usecases/holdings.js';
 
 const number = (n, min, max) => n.toLocaleString('es-ES', { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: 'always' }).replace('-', '\u2212');
 const units = shares => `${number(shares / SHARE, 0, 6)} ${shares === SHARE ? 'título' : 'títulos'}`, unit = price => `${number(price / 1e6, 2, 4)} €`, day = at => at.slice(0, 10);
@@ -39,15 +40,15 @@ export function lotLine(s, t) {
 }
 /** Una sola lista: cada cuenta de inversión en uso, sus valores y, al desplegarlos, sus compras. card: la tarjeta de una cuenta, con lo que valen sus valores en vez de lo anotado. */
 export function holdingsSection(s, list, card) {
-  const p = s.holdings, { prices } = s, asks = p.codes.length > 0, load = html`<p class="dim">${p.unclear > 0 ? `${p.unclear === 1 ? 'Hay 1 compra o venta guardada, pero sin' : `Hay ${p.unclear} compras y ventas guardadas, pero sin`} la cantidad de títulos. Se completan al importar otra vez el archivo del bróker: no se repite ningún movimiento ni cambia ningún saldo.` : 'Al importar los movimientos de vuestro bróker salen aquí vuestros valores, con lo que pagasteis, lo que valen hoy y lo ganado o perdido.'}</p>${s.canEdit && html`<p class="lead"><a class="btn" href="#importar">Importar</a></p>`}`;
-  const sum = own => own.priced > 0 ? html`<span class="sum">${money(own.value)}${figure('', own.gain, own.cost)}${own.day !== null && figure('', own.day, own.before, 'hoy')}</span>` : null;
+  const p = s.holdings, n = p.unclear.length, { prices } = s, asks = p.codes.length > 0, load = html`<p class="dim">${n ? `${n === 1 ? 'Hay 1 compra o venta guardada, pero sin' : `Hay ${n} compras y ventas guardadas, pero sin`} la cantidad de títulos. Se completan al importar otra vez el archivo del bróker: no se repite ningún movimiento ni cambia ningún saldo.` : 'Al importar los movimientos de vuestro bróker salen aquí vuestros valores, con lo que pagasteis, lo que valen hoy y lo ganado o perdido.'}</p>${s.canEdit && html`<p class="lead"><a class="btn" href="#importar">Importar</a></p>`}`;
+  const see = button('Ver cuáles son', 'no-shares', {}, 'link'), sum = own => own.priced > 0 ? html`<span class="sum">${money(own.value)}${figure('', own.gain, own.cost)}${own.day !== null && figure('', own.day, own.before, 'hoy')}</span>` : null;
   return html`<section class="stocks">${p.any && html`${p.priced > 0 ? summary(p) : html`<p>Falta el precio de hoy de cada valor. Ábrelos y pon su código de Google o escribe el precio.</p>`}
     ${p.priced > 0 && p.bare > 0 && html`<p class="why">${p.bare === 1 ? 'Hay 1 valor sin precio. No está en estas sumas.' : `Hay ${p.bare} valores sin precio. No están en estas sumas.`}</p>`}
-    ${p.unclear > 0 && html`<p class="why">${p.unclear === 1 ? '1 compra o venta no dice' : `${p.unclear} compras o ventas no dicen`} cuántos títulos son y no ${p.unclear === 1 ? 'está' : 'están'} aquí.${s.canEdit && ' Se completan al importar otra vez el archivo del bróker.'}</p>`}
+    ${n > 0 && html`<p class="why">${n === 1 ? '1 compra o venta no dice' : `${n} compras o ventas no dicen`} cuántos títulos son y no ${n === 1 ? 'está' : 'están'} en estas cifras. ${see}</p>`}
     ${asks && html`<p class="dim" role="status">${s.pricing ? 'Pidiendo los precios a Google…' : s.priceError ? `No se han podido pedir los precios. ${s.priceError}` : prices ? `Precios ${asOf(prices.at)}. Google puede dar el precio con retraso.` : 'Toca el botón de actualizar para pedir los precios a Google.'}</p>`}`}
     <div class="folders">${list.map(a => { const own = p.of(a.id); return html`<div class="folder"><ul class="accs">${card(a, sum(own))}</ul>${own.list.length > 0 && html`${heads('Valor', 'Precio')}<ul class="stocklist">${own.list.map(h => stock(s, h))}</ul>`}</div>`; })}</div>
     ${p.gone.length > 0 && html`<details class="off"><summary>Ya vendidos (${p.gone.length})</summary><ul class="rows">${p.gone.map(h => html`<li class="two"><p>${h.name}</p><span class="num ${tone(h.realised)}">${signed(h.realised)}</span></li>`)}</ul></details>`}
-    ${p.realised !== 0 && html`<p class="dim lead">Con lo ya vendido: ${signed(p.realised)}, después de comisiones e impuestos.</p>`}${!p.any && load}</section>`;
+    ${p.realised !== 0 && html`<p class="dim lead">Con lo ya vendido: ${signed(p.realised)}, después de comisiones e impuestos.</p>`}${!p.any && html`${load}${n > 0 && html`<p>${see}</p>`}`}</section>`;
 }
 
 const find = (s, key) => s.holdings.held.find(h => h.key === key);
@@ -58,5 +59,19 @@ export const HOLDING_FORMS = {
     },
     draft: (s, { id }) => ({ id: find(s, id)?.code }),
     save: (s, f, { id }) => ({ changes: saveQuote(s.model, id, { code: text(f, 'code'), price: text(f, 'price') }), message: 'Precio guardado', prices: true })
+  },
+  /** Las compras y ventas de las que no se saben los títulos, por cuenta, con lo que se puede hacer. */
+  'no-shares': {
+    open(s) {
+      const all = s.holdings.unclear, name = id => s.accounts.find(a => a.id === id)?.name, banks = [...new Set(all.map(x => x.bank))], line = x => html`<li class="${s.canEdit && x.account ? 'two' : ''}"><p>${x.name}<small class="dim lot">${formatDate(x.at)}, ${x.cents < 0 ? 'compra' : 'venta'} de ${formatMoney(Math.abs(x.cents))}</small></p>${s.canEdit && x.account && html`<input class="few" name="shares-${x.id}" inputmode="decimal" autocomplete="off" placeholder="Títulos" aria-label="Títulos de ${x.name}, ${formatDate(x.at)}">`}</li>`;
+      const body = html`${banks.map(id => {
+        const mine = all.filter(x => x.bank === id), out = mine.filter(x => !x.covered), lost = mine.filter(x => x.covered);
+        return html`<h3>${name(id)}</h3>${out.length > 0 && html`<p class="dim">${out.length === 1 ? 'De esta' : `De estas ${out.length}`} aún no ha llegado el dato. Importa otra vez el CSV de <b>esta cuenta</b>, desde el ${formatDate(out.map(x => x.at).sort()[0])}, y pulsa «Guardar».</p><ul class="rows">${out.map(line)}</ul>`}${lost.length > 0 && html`<p class="dim">${lost.length === 1 ? 'Esta no aparece' : `Estas ${lost.length} no aparecen`} en el archivo que importaste con ese importe y una fecha parecida. Puedes escribir los títulos.</p><ul class="rows">${lost.map(line)}</ul>`}`;
+      })}`;
+      const go = html`<a class="btn" href="#importar" data-shut>Ir a Importar</a>`;
+      return s.canEdit ? form('Compras y ventas sin títulos', html`<p>${go}</p>${body}`) : html`<h2 id="dlg-t">Compras y ventas sin títulos</h2>${body}<div class="acts shut">${button('Cerrar', 'close')}</div>`;
+    },
+    draft: s => ({ unclear: s.holdings.unclear }),
+    save(s, f, { unclear }) { const changes = writeShares(s.model, unclear, new Map(unclear.map(x => [x.id, text(f, `shares-${x.id}`)])), new Map(s.holdings.held.map(h => [h.name, h.code]))); if (!changes.length) throw new AppError('Escribe los títulos de alguna, o importa el archivo.'); return { changes, message: changes.length === 1 ? 'Títulos guardados' : `Títulos de ${changes.length} guardados`, prices: true }; }
   }
 };

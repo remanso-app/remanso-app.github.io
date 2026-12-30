@@ -230,3 +230,5 @@ textarea{width:100%;font:13px/1.4 monospace;padding:10px;border:1px solid var(--
 @media(min-width:720px){.line,.line.heads{display:grid;grid-template-columns:minmax(0,1.7fr) .7fr .9fr 1fr 1.3fr 1.4fr;grid-template-areas:'nm qt px vl dy gn';gap:12px}.line :is(.qt,.px){text-align:right}.line i{display:none}.line .rt{display:block}.line .dy{font-size:inherit}.line.heads{font-size:14px;color:var(--dim);padding:8px 26px 8px 0}.line.heads :is(.qt,.px,.dy){font-size:14px}.inside .heads{padding-right:0}}
 .acc .sum .num+.num{font-size:14px}.sum i,.lotline i{font-style:normal}.lotline{padding-left:0}.folder .acc{gap:6px 10px}
 @media(max-width:719px){.folder .acc{grid-template-columns:1fr auto;padding:14px 16px}.folder .acc:has(.sum)>.tile{display:none}.acc .sum .num:first-child{font-size:19px}}
+.few{width:110px;text-align:right}
+.lot{display:block}

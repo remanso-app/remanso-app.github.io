@@ -20,7 +20,7 @@ const FILLER = /^(no sepa description provided|(\w+ )?card transaction)$/i;
  */
 function tradeOf({ type, category, code, name, at, id, shares, amount, fund }) {
   const pays = type === 'PRIVATE_MARKET_BUY', refund = ['PRIVATE_MARKET_SELL', 'FINAL_MATURITY', 'LIQUIDATION_PROCEEDS'].includes(type) && category === 'CASH', moved = ['CORPORATE_ACTION', 'DELIVERY'].includes(category), deal = category === 'TRADING' && ['BUY', 'SELL'].includes(type);
-  if (!code || !(pays || refund || moved || deal)) return null; const n = deal ? Math.abs(shares) * (type === 'BUY' ? 1 : -1) || 0 : moved ? shares : 0, cents = moved || (fund && deal) ? 0 : amount; if (!n && !cents) return null;
+  if (!code || !(pays || refund || moved || deal)) return null; const n = deal ? Math.abs(shares) * (type === 'BUY' ? 1 : -1) || 0 : moved ? shares : 0, cents = moved || (fund && deal) ? 0 : amount; if ((!n && !cents) || (deal && type === 'BUY' && !n)) return null;
   return { id: /^[\w-]{1,50}$/.test(id) ? id : `${at.slice(0, 10)}-${code}-${n}-${cents}`.replace(/[^\w-]/g, '').slice(0, 50), code: code.slice(0, 45), name: name.slice(0, 120), at, shares: n, cents, kind: moved ? 'm' : pays ? 'p' : '' };
 }
 

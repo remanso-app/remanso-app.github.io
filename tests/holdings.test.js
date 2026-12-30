@@ -21,7 +21,7 @@ test('al vender salen antes los comprados antes', () => {
   const rows = [buy('2027-03-02', A, '10', '1000.00'), buy('2027-03-03', A, '10', '2000.00'), sell('2027-03-04', A, '-15', '2400.00', { tax: '-50.00' })]; assert.deepEqual(one(rows), { shares: 5, cost: 100000, realised: 35000, missing: 0, waiting: 0 });
   assert.deepEqual(one([...rows].reverse()), one(rows), 'da igual el orden del archivo'); assert.equal(one([sell('2027-03-04', A, '3', '30.00')]).missing, 3, 'se avisa si falta la compra');
 });
-test('un dividendo, unos intereses o algo anulado no cambian los títulos', () => assert.deepEqual(kept([line('2027-03-02', 'CASH', 'DIVIDEND', A, '10', '5.00'), line('2027-03-02', 'CASH', 'INTEREST_PAYMENT', '', '', '1.00'), line('2027-03-02', 'TRADING', 'BUY_CANCELLED', A, '1', '-5.00')]), []));
+test('un dividendo, unos intereses o algo anulado no cambian los títulos', () => assert.deepEqual(kept([line('2027-03-02', 'CASH', 'DIVIDEND', A, '10', '5.00'), line('2027-03-02', 'CASH', 'INTEREST_PAYMENT', '', '', '1.00'), line('2027-03-02', 'TRADING', 'BUY_CANCELLED', A, '1', '-5.00'), buy('2027-03-02', A, '', '5.00')]), []));
 test('un fondo privado se paga antes de recibirlo y no se cuenta dos veces', () => {
   const pay = line('2027-03-02', 'CASH', 'PRIVATE_MARKET_BUY', A, '', '-100.00'), got = buy('2027-03-20', A, '4', '100.00', { asset_class: 'PRIVATE_FUND' });
   assert.deepEqual(one([pay]), { shares: 0, cost: 0, realised: 0, missing: 0, waiting: 10000 }); assert.deepEqual(one([pay, got]), { shares: 4, cost: 10000, realised: 0, missing: 0, waiting: 0 });
@@ -61,7 +61,14 @@ test('los movimientos ya importados bastan, y con el archivo no se cuentan dos v
 });
 test('una compra sin cantidad no se inventa: se dice cuántas faltan', async () => {
   const h = await family(), st = readBrokerExport(HEAD, [buy('2027-03-02', A, '', '16.50')]), plan = planImport(h.model(), { statement: st, accountId: h.id('Bróker'), investmentId: h.id('Fondo') }); await h.p.commit(importChanges(h.model(), plan).changes.filter(c => c.table !== 'Config'));
-  assert.deepEqual([h.view().holdings.any, h.view().holdings.unclear], [false, 1]); assert.match(String(ACCOUNT_VIEWS.inversiones(h.view())), /Hay 1 compra o venta guardada, pero sin la cantidad/);
+  assert.deepEqual([h.view().holdings.any, h.view().holdings.unclear.length], [false, 1]); assert.match(String(ACCOUNT_VIEWS.inversiones(h.view())), /Hay 1 compra o venta guardada, pero sin la cantidad/);
+});
+test('lo que falta se enumera, se empareja aunque cambie el día y se puede escribir a mano', async () => {
+  const h = await family(), old = [buy('2027-03-02', A, '', '50.00'), buy('2027-03-09', A, '', '50.00'), buy('2027-03-16', A, '', '50.00')], st = readBrokerExport(HEAD, old), plan = planImport(h.model(), { statement: st, accountId: h.id('Bróker'), investmentId: h.id('Fondo') }); await h.p.commit(importChanges(h.model(), plan).changes.filter(c => c.table !== 'Config'));
+  assert.deepEqual(h.view().holdings.unclear.map(x => [x.at, x.covered]), [['2027-03-16', false], ['2027-03-09', false], ['2027-03-02', false]]); assert.match(String(HOLDING_FORMS['no-shares'].open(h.view())), /De estas 3 aún no ha llegado/);
+  await h.load([buy('2027-03-01', A, '1', '50.00'), buy('2027-03-10', A, '2', '50.00'), buy('2027-03-17', B, '9', '7.00')]); const [left, ...more] = h.view().holdings.unclear; assert.deepEqual([left.at, left.covered, more.length], ['2027-03-16', true, 0]); assert.match(String(HOLDING_FORMS['no-shares'].open(h.view())), /Esta no aparece/);
+  const save = text => { const f = new FormData(); f.set(`shares-${left.id}`, text); const s = h.view(); return HOLDING_FORMS['no-shares'].save(s, f, HOLDING_FORMS['no-shares'].draft(s)).changes; }, mine = () => h.view().holdings.held.find(x => x.code === A).shares / 1e8; assert.throws(() => save('mucho'), x => x.at === `shares-${left.id}`); assert.throws(() => save(''));
+  await h.p.commit(save('0,5')); assert.deepEqual([mine(), h.view().holdings.unclear.length], [3.5, 0]); await h.load([buy('2027-03-16', A, '0.4', '50.00')]); assert.equal(mine(), 3.4, 'el archivo manda sobre lo escrito a mano');
 });
 test('importar otra vez guarda los títulos aunque no haya movimientos nuevos', async () => {
   const h = await family(), st = readBrokerExport(HEAD, [buy('2027-03-02', A, '2', '20.00', { price: '10' }), buy('2027-02-02', A, '1', '10.00', { price: '10' })]), plan = () => planImport(h.model(), { statement: st, accountId: h.id('Bróker'), investmentId: h.id('Fondo') }); await h.p.commit(importChanges(h.model(), plan()).changes.filter(c => c.table !== 'Config'));

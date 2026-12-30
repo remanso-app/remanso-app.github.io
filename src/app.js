@@ -200,6 +200,7 @@ const ACTIONS = {
   'own-undo': () => confirm('¿Deshacer lo último? Esos movimientos volverán a estar como antes.') && change(() => undoSettled(state.data, s.model), 'Deshecho', true),
   'square-list': () => openForm('square-list', {}), square: b => openForm('square', { a: s.model.accounts.find(a => a.id === b.dataset.id) }),
   'plain-sum': () => openForm('plain-sum', {}),
+  'no-shares': () => openForm('no-shares', {}),
   security: b => openForm('security', { id: b.dataset.id }),
   drift: b => openForm('drift', { id: b.dataset.id }),
    misplaced: () => openForm('misplaced', {}),
@@ -599,7 +600,7 @@ document.addEventListener('submit', e => {
 });
 // Al cerrar un formulario se deja de escuchar y se abre lo siguiente que se haya compartido.
 $('#dlg').addEventListener('close', () => { voice?.cancel(); if (memory.queue.length) nextShared(); else if (state.shared.length) receive(); else if (later) collect(); });
-addEventListener('hashchange', () => { readInvite(); if (state.invited && state.data) { state.data = null; forgetUser(); } draw(true); });
+addEventListener('hashchange', () => { if ($('#dlg [data-shut]')) $('#dlg').close(); readInvite(); if (state.invited && state.data) { state.data = null; forgetUser(); } draw(true); });
 addEventListener('themechange', paintTheme); new ResizeObserver(paintChart).observe($('#main'));
 // Al volver a la app, trae los cambios de la otra persona si no hay nada a medias.
 document.addEventListener('visibilitychange', async () => { if (document.hidden || !state.data || !auth.getToken() || $('dialog[open]') || Date.now() - state.loadedAt < 60000) return; state.loadedAt = Date.now(); try { await reload(); if (!$('dialog[open]')) keepScroll(); } catch { /* se reintentará al actualizar o guardar */ } collect(); });
