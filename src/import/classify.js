@@ -1,4 +1,5 @@
 // Clasificación automática. Manda lo que ha decidido la familia: primero sus reglas, después cómo clasificó antes a quien cobra o paga.
+import { soundsLikeSalary } from '../domain/salaries.js';
 import { categoryTree } from '../domain/categories.js';
 import { EXPENSES, INCOMES } from './known.js';
 import { sellsAll } from './shops.js';
@@ -47,7 +48,9 @@ export function fitting({ sub = [], label, main, near }, list, tree) {
  * En una tienda donde hay de todo no vale lo que se decidió la última vez: solo una regla o lo que diga el texto.
  * hint: categoría que propone el propio archivo, ya traducida a una de la familia. Va detrás de lo que ha decidido la familia. loose: es de las que valen para todo y solo se usa si no hay nada mejor.
  */
-export function guess(row, { categories, tree, kinds, keys, firsts, rules, names }, only = null) {
+export function guess(row, { categories, tree, kinds, keys, firsts, rules, names }, type = null) {
+  // Lo que entra y el banco llama sueldo es un ingreso, diga lo que diga lo demás.
+  const only = type ?? (row.amount > 0 && soundsLikeSalary(`${row.payee} ${row.text ?? ''} ${row.kind ?? ''}`) ? 'income' : null);
   const who = realPayee(row), all = plain(`${who} ${row.payee} ${row.text ?? ''} ${row.kind ?? ''}`), side = row.amount < 0 ? '-' : '+', key = payeeKey(who), kind = only ?? (row.amount < 0 ? 'expense' : 'income'), ok = id => id && (only ? kinds.get(id) === only : row.amount > 0 || kinds.get(id) === 'expense'), root = id => tree.isRoot(categories.find(c => c.id === id));
   const hint = ok(row.hint) && kinds.has(row.hint) ? row.hint : null, rule = rules.find(r => all.includes(r.find) && ok(r.categoryId)), done = (id, others = []) => ({ id, whole: Boolean(id) && id !== hint && root(id) && tree.subs(id).length > 0, others: others.filter(x => x !== id) }); if (rule) return done(rule.categoryId);
   const seen = firsts.get(side + key.split(' ')[0]), mixed = kind === 'expense' && sellsAll(who), before = mixed ? undefined : [key && keys.get(side + key), seen?.size === 1 && [...seen][0]].find(ok), learned = !before ? hint && !row.loose ? hint : null : hint && root(before) && tree.root(hint) === before ? hint : before, mcc = Number(row.mcc), list = categories.filter(c => c.kind === kind), known = kind === 'income' ? INCOMES : EXPENSES;

@@ -32,3 +32,8 @@ test('al importar, una categoría de gasto no convierte en devolución lo que nu
   const h = await family(), hint = h.cat('Ocio'), what = (...rows) => h.plan('Común', rows).rows.at(-1).what, row = amount => ['2027-03-12', 'Club Ejemplo', amount, { hint }]; assert.equal(what(row(2100)), '', 'se guarda como ingreso, por asignar');
   assert.equal(what(['2027-03-02', 'Club Ejemplo', -40], row(40)), `r:${hint}`, 'lo pagado antes está en el mismo archivo'); await h.load('Común', [['2027-03-02', 'Club Ejemplo', -40]]); assert.equal(what(row(40)), `r:${hint}`); assert.equal(what(row(2100)), '');
 });
+test('lo que el banco llama sueldo es un ingreso, aunque el archivo, una regla o lo de otras veces digan un gasto', async () => {
+  const h = await family(), hint = h.cat('Ocio'), row = (more = {}) => ['2027-03-26', 'Empresa Ejemplo', 2100, { text: 'Lohn/Gehalt 03/2027', ...more }], what = more => h.plan('Común', [row(more)]).rows[0].what, income = `c:${h.cat('Sueldo')}`; assert.equal(what(), income); assert.equal(what({ hint }), income);
+  assert.equal(what({ text: '', kind: 'LOHN  GEHALT', hint }), income); await h.p.save('Transactions', { accountId: h.id('Común'), bankDate: '2027-02-26', budgetDate: '2027-02-26', description: 'Empresa Ejemplo', amount: eur(2100), type: 'expense', status: 'posted', categoryId: hint }); assert.equal(what(), income, 'aunque la otra vez quedara como gasto');
+  await h.p.save('CategoryRules', { pattern: 'Empresa Ejemplo', categoryId: hint }); assert.equal(what(), income);
+});
