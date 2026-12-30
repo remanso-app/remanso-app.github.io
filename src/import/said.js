@@ -1,7 +1,7 @@
 // Reconoce el nombre de una cuenta o de una categoría dicho con la voz, aunque el reconocimiento lo escriba de otra forma o solo se diga una parte.
 import { plain } from './values.js';
 
-/** Un texto reducido a cómo suena en español: «Volksbank» y «bolks bank» coinciden. */
+/** Un texto reducido a cómo suena en español: «Banco Norte» y «vanco norte» coinciden. */
 export const sound = t => plain(t).replace(/&/g, 'y').replace(/[^\p{L}\p{N}]/gu, '').replace(/qu(?=[ei])|ck|c(?![eih])/g, 'k').replace(/gu(?=[ei])/g, 'g').replace(/c(?=[ei])|z/g, 's').replace(/[wv]/g, 'b').replace(/y/g, 'i').replace(/h/g, '').replace(/(.)\1+/g, '$1');
 const LINK = new Set('de del la el los las y e mi nuestra nuestro categoria subcategoria'.split(' ')), COMMON = new Set('cuenta cuentas tarjeta banco gasto gastos ingreso ingresos otro otra otros otras varios cosas'.split(' '));
 const parts = t => plain(t).split(/[^\p{L}\p{N}]+/u).filter(w => w && !LINK.has(w)), key = list => sound(list.join(' '));
