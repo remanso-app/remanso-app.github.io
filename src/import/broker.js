@@ -1,5 +1,6 @@
 // Exportación de transacciones de una cuenta con inversiones: una fila por operación, con categoría, tipo, comisión e impuesto aparte y sin saldo.
 import { ibanTail, micros, plain, readDate, tidy, toCents } from './values.js';
+import { unitsText } from '../domain/units.js';
 import { finish } from './statement.js';
 
 const NEEDED = ['date', 'category', 'type', 'amount', 'fee', 'tax', 'transaction_id'];
@@ -23,7 +24,7 @@ export function readBrokerExport(header, body) {
     const amount = toCents(parts[0] + parts[1] + parts[2]), currency = tidy(at(r, 'currency')).toUpperCase(), name = tidy(at(r, 'name')), note = [at(r, 'payment_reference'), at(r, 'description')].map(tidy).find(t => t && !FILLER.test(t)) ?? '', who = tidy(at(r, 'counterparty_name'));
     const invest = category === 'TRADING' || INVEST.test(type), label = LABEL[type]?.(name) ?? (TAX.test(type) ? 'Impuestos de inversiones' : ''), payee = label || who || name || note || 'Movimiento';
     const row = { date, valueDate: null, payee, text: label || note === payee ? '' : note, kind: KIND.find(([re]) => re.test(type))?.[1] ?? '', amount, balance: null, iban: ibanTail(at(r, 'counterparty_iban')), mcc: tidy(at(r, 'mcc_code')) || null };
-    if (invest) row.invest = true;
+    if (invest) { row.invest = true; const units = unitsText(micros(at(r, 'shares'), '.'), micros(at(r, 'price'), '.')); if (units) Object.assign(row, { text: units, adds: [units] }); }
     // La entrega de un fondo privado llega semanas después de pagarlo: es el mismo dinero y no se cuenta dos veces.
     if (type === 'BUY' && plain(at(r, 'asset_class')) === 'private_fund') row.skip = 'Es la entrega de algo ya pagado'; else if (!amount) row.skip = 'No mueve dinero';
     else if (at(r, 'account_type') !== main) row.skip = 'Es de otra cuenta del mismo archivo'; else if (currency && currency !== 'EUR') row.skip = 'Está en otra moneda';

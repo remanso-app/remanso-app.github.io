@@ -23,7 +23,7 @@ Los archivos y las fotos se leen en el dispositivo. Solo llega a la hoja lo que 
 | Prevista con otro importe | Solo si coincide quien cobra o, a 5 días o menos, la categoría |
 | Mismo importe con signo contrario en otra cuenta propia, a 5 días o menos y desde 10 € | Transferencia entre cuentas propias |
 | Con un nombre que en esa cuenta siempre fue dinero hacia la misma cuenta propia | Transferencia con esa cuenta, salvo que lo cambie una regla de la familia o que el saldo de la otra cuenta ya se haya comprobado después |
-| Compra o venta de valores | Transferencia con la cuenta de inversión |
+| Compra o venta de valores | Transferencia con la cuenta de inversión. Si el archivo trae la cantidad y el precio, van en la nota («0,4321 títulos a 115,70 €»); al importarlo otra vez se completan las que ya estaban |
 | Anterior al saldo inicial | Queda fuera, salvo que se traiga el historial |
 | De una cuenta propia que empieza después de esa fecha | Se anota solo aquí y cuenta como ahorro: su saldo inicial ya incluía ese dinero. Al traer el historial de la otra cuenta, las dos mitades se unen |
 | Con fecha futura, en otra moneda o sin efecto en el dinero | No se importa y se dice por qué |

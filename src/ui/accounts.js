@@ -49,13 +49,13 @@ export function contents(s) {
   const a = s.accounts.find(x => x.id === s.accountId), off = isOff(a);
   return { a, off, invest: a.type === 'investment', months: accountHistory(s.model, [a.id]).filter(m => !off || m.list.length).reverse(), due: due.filter(t => t.accountId === a.id), where: () => '', worth: t => t.amount, row: t => row(s, t) };
 }
-/** Lo que va debajo del buscador, que se redibuja al escribir: lo encontrado en toda la cuenta o, sin buscar nada, mes a mes. En las del banco, las compras de valores se resumen en una línea. */
+/** Lo que va debajo del buscador, que se redibuja al escribir: lo encontrado en toda la cuenta o, sin buscar nada, mes a mes. En cada cuenta sale todo uno a uno, como en el extracto; en todas juntas, las inversiones se resumen en una línea. */
 export function accountMoves(s, all = contents(s)) {
-  const { a, invest, together, months, due, worth } = all; if (isSearching(s.within)) return foundView(s, all);
+  const { a, together, months, due, worth } = all; if (isSearching(s.within)) return foundView(s, all);
   const month = m => {
-    const now = m.index === s.model.current, own = invest ? m.list : m.list.filter(t => !s.invested(t)), aside = invest ? [] : m.list.filter(t => s.invested(t)), sent = sum(aside, worth);
+    const now = m.index === s.model.current, aside = together ? m.list.filter(t => s.invested(t)) : [], own = m.list.filter(t => !aside.includes(t)), sent = sum(aside, worth);
     return html`<section class="month"><div class="closing"><h2>${m.period.name} <small>${m.period.label}</small></h2><p><small>${now ? 'Saldo hoy' : 'Saldo al final'}</small>${money(m.closing)}</p></div>
-      ${m.list.length ? html`<ul class="rows">${aside.length > 0 && html`<li class="mov"><a href="#inversiones"><span class="tile" style="--t:${TINT.investment}">${icon('investment')}</span><span class="what"><span>${together ? 'Inversiones' : sent > 0 ? 'Traído de inversiones' : 'Pasado a inversiones'}</span><small class="dim">${aside.length === 1 ? '1 movimiento' : `${aside.length} movimientos`}, ${together ? 'con lo que ha cambiado su valor' : 'en Inversiones'}</small></span>${money(sent)}</a></li>`}${own.map(all.row)}</ul>` : html`<p class="empty">Sin movimientos.</p>`}</section>`;
+      ${m.list.length ? html`<ul class="rows">${aside.length > 0 && html`<li class="mov"><a href="#inversiones"><span class="tile" style="--t:${TINT.investment}">${icon('investment')}</span><span class="what"><span>Inversiones</span><small class="dim">${aside.length === 1 ? '1 movimiento' : `${aside.length} movimientos`}, con lo que ha cambiado su valor</small></span>${money(sent)}</a></li>`}${own.map(all.row)}</ul>` : html`<p class="empty">Sin movimientos.</p>`}</section>`;
   };
   return html`${due.length > 0 && html`<h2 class="group first-group">Previstos hasta fin de mes</h2><ul class="rows">${due.map(t => movementRow(s, t, { where: all.where(t) }))}</ul>`}${months.slice(0, s.months).map(month)}
     ${months.length > s.months ? html`<p class="lead">${button('Ver meses anteriores', 'more-months')}</p>` : html`<p class="dim lead">${together ? `La primera cuenta empieza el ${formatDate(a.openingDate)}.` : `La cuenta empieza el ${formatDate(a.openingDate)} con ${formatMoney(a.openingBalance)}.`}</p>`}`;
