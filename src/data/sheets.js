@@ -57,7 +57,7 @@ export class SheetsProvider extends DataProvider {
   /** Precios de hoy de esos códigos de Google. prices: { at, codes, list }, lo último que se supo; también va en la copia del dispositivo. */
   async loadPrices(codes, options = {}) {
     const list = codes.length ? await askPrices({ ...options, call: this.call, url: this.url(), canEdit: this.capabilities.canEdit, codes }) : new Map();
-    this.prices = { at: this.now().getTime(), codes: codes.join(' '), list: [...list] }; this.onLoad(this); return this.prices;
+    this.prices = { at: this.now().getTime(), codes: codes.join(' '), list: [...list].map(([code, x]) => [code, x.price, x.prev]) }; this.onLoad(this); return this.prices;
   }
   async getCapabilities() {
     const f = await this.call(`${DRIVE}/files/${encodeURIComponent(this.documentId)}?fields=ownedByMe,trashed,capabilities(canEdit)&supportsAllDrives=true`);

@@ -15,7 +15,7 @@ export class FakeGoogle {
     };
   }
   /** Lo que daría Google para un código: precio, moneda y cambio a euros. */
-  quote(code) { return this.quotes?.[code] ?? ['#N/A', '#N/A', '#N/A']; }
+  quote(code) { return this.quotes?.[code] ?? ['#N/A', '#N/A', '#N/A', '#N/A']; }
   /** Carpetas y archivos sueltos. Cada uno hereda los permisos de su carpeta, pero drive.file solo deja ver lo creado o elegido con la app. */
   create(email, { id = `f${this.next++}`, name, mimeType = 'application/pdf', parents: [parent = null] = [], content = null }) {
     if (this.files.has(id)) return [409, {}]; const up = parent && this.files.get(parent); if (parent && (!up?.granted.has(email) || up.trashed)) return [404, {}]; const roles = up ? this.roles(up) : {}; if (up && !['owner', 'writer'].includes(roles[email])) return [403, {}];
@@ -41,14 +41,15 @@ export class FakeGoogle {
     if (!doc || !doc.roles[email] || !doc.granted.has(email)) return [404, {}];
     const canEdit = doc.roles[email] !== 'reader';
     if (file) return [200, { ownedByMe: doc.roles[email] === 'owner', trashed: Boolean(doc.trashed), capabilities: { canEdit } }];
-    if (sheet[2] === '') return [200, { sheets: doc.sheets.map(s => ({ properties: { sheetId: s.id, title: s.title } })) }];
-    if (sheet[2] === '/values:batchGet') return [200, { valueRanges: u.searchParams.getAll('ranges').map(t => { const m = /^'(.+)'!A2:D$/.exec(t); return { values: structuredClone(doc.sheets.find(s => s.title === (m?.[1] ?? t)).rows.slice(m ? 1 : 0)) }; }) }];
+    if (sheet[2] === '') return [200, { sheets: doc.sheets.map(s => ({ properties: { sheetId: s.id, title: s.title, gridProperties: { columnCount: s.cols ?? 26 } } })) }];
+    if (sheet[2] === '/values:batchGet') return [200, { valueRanges: u.searchParams.getAll('ranges').map(t => { const m = /^'(.+)'!A2:[DE]$/.exec(t); return { values: structuredClone(doc.sheets.find(s => s.title === (m?.[1] ?? t)).rows.slice(m ? 1 : 0)) }; }) }];
     if (sheet[2] === ':batchUpdate') {
       if (!canEdit) return [403, {}];
       const other = data.requests.filter(q => !q.appendCells); if (other.length) {
-        for (const { addSheet: add, updateCells: put } of other) {
-          if (add) { if (doc.sheets.some(s => s.title === add.properties.title)) return [400, {}]; doc.sheets.push({ id: add.properties.sheetId, title: add.properties.title, rows: [] }); }
-          if (put) { const s = doc.sheets.find(x => x.id === put.range.sheetId); if (!s || s.rows[0]?.includes('version')) throw new Error('La app no debe sobrescribir sus tablas'); s.formulas = put.rows.map(r => r.values.map(c => c.userEnteredValue.formulaValue ?? null)); s.rows = put.rows.map((r, i) => r.values.map((c, k) => c.userEnteredValue.stringValue ?? this.quote(r.values[0].userEnteredValue.stringValue)[k - 1])); }
+        for (const { addSheet: add, updateCells: put, appendDimension: wide } of other) {
+          if (wide) doc.sheets.find(s => s.id === wide.sheetId).cols += wide.length;
+          if (add) { if (doc.sheets.some(s => s.title === add.properties.title)) return [400, {}]; doc.sheets.push({ id: add.properties.sheetId, title: add.properties.title, cols: add.properties.gridProperties.columnCount, rows: [] }); }
+          if (put) { const s = doc.sheets.find(x => x.id === put.range.sheetId); if (put.range.endColumnIndex > (s?.cols ?? 26)) return [400, {}]; if (!s || s.rows[0]?.includes('version')) throw new Error('La app no debe sobrescribir sus tablas'); s.formulas = put.rows.map(r => r.values.map(c => c.userEnteredValue.formulaValue ?? null)); s.rows = put.rows.map((r, i) => r.values.map((c, k) => c.userEnteredValue.stringValue ?? this.quote(r.values[0].userEnteredValue.stringValue)[k - 1])); }
         } return [200, {}];
       }
       const todo = data.requests.map(q => [doc.sheets.find(s => s.id === q.appendCells.sheetId), q.appendCells.rows]);

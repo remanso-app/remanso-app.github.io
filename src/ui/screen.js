@@ -73,7 +73,7 @@ export function screen({ provider, user, model, memory }) {
     /** Inversiones con un saldo inicial que ya incluía compras sumadas después. */
     get drifts() { return swollen ??= drifts(provider, model); },
     /** Los valores de las cuentas de inversión en uso, con los últimos precios que dio Google. */
-    prices: provider.prices ?? null, get holdings() { return stocks ??= portfolio(data.config, model.accounts, new Map(provider.prices?.list ?? []), data.transactions); },
+    prices: provider.prices ?? null, get holdings() { return stocks ??= portfolio(data.config, model.accounts, new Map((provider.prices?.list ?? []).map(([code, price, prev = null]) => [code, { price, prev }])), data.transactions); },
     /** Gastos guardados en una cuenta de inversión. */
     get misplaced() { return astray ??= misplaced(model); },
     /** Qué se compró por internet, y a qué categorías va cada gasto si está dividido. */

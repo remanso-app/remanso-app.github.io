@@ -72,7 +72,7 @@ export const sides = (s, at) => active(s).some(a => a.type === 'investment') && 
 function investmentsView(s) {
   const list = active(s).filter(a => a.type === 'investment'), off = shut(s, s.accounts.filter(a => a.type === 'investment' && isOff(a)));
   return html`${top('Inversiones', 'Aparte de los movimientos del banco', s.canEdit && list.length > 0 && html`<a class="btn" href="#importar">Importar</a>`)}${sides(s, 'inversiones')}<div class="sheet">${s.notices}${!list.length ? html`<p class="empty">No hay ninguna cuenta de inversión en uso. Añade una de tipo «Inversión» con lo que vale hoy. Las compras de valores no contarán como gasto.</p>${s.canEdit && button('Añadir cuenta', 'account', {}, 'btn main')}${off}`
-    : html`<p class="total"><span>${s.holdings.priced ? 'Anotado en las cuentas' : 'Valor hoy'}</span>${money(total(list))}</p>${hint(s, list)}<ul class="accs">${list.map(a => card(s, a))}</ul>${off}${holdingsSection(s, list)}${monthBar(s.model.periods)}${pager(s.model.periods)}`}</div>`;
+    : html`${s.holdings.any && holdingsSection(s, list)}<p class="total"><span>${s.holdings.priced ? 'Anotado en las cuentas' : 'Valor hoy'}</span>${money(total(list))}</p>${hint(s, list)}<ul class="accs">${list.map(a => card(s, a))}</ul>${off}${!s.holdings.any && holdingsSection(s, list)}${monthBar(s.model.periods)}${pager(s.model.periods)}`}</div>`;
 }
 export function investmentsPage(s, i) {
   const m = accountHistory(s.model, active(s).filter(a => a.type === 'investment').map(a => a.id)).find(x => x.index === i), now = i === s.model.current; if (!m) return html`<p class="empty">Las inversiones empiezan más tarde.</p>`;

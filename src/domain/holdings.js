@@ -40,8 +40,10 @@ export function readQuoting(config) {
 }
 export const worthOf = (shares, price) => Math.round(shares / SHARE * (price / 1e6) * 100);
 
+/** Lo que han cambiado unos títulos desde el cierre anterior, o null si no se sabe. */
+export const dayOf = (shares, now) => now?.prev ? Math.round(shares / SHARE * ((now.price - now.prev) / 1e6) * 100) : null;
 /** El precio de hoy en euros. Manda el de Google; si no lo hay, el escrito a mano. */
-export function priceOf(rule, live) { const now = rule?.code && live?.get(rule.code); return now ? { price: now, from: 'google' } : rule?.price ? { price: rule.price, from: 'hand', on: rule.on } : null; }
+export function priceOf(rule, live) { const now = rule?.code && live?.get(rule.code); return now ? { price: now.price, prev: now.prev ?? null, from: 'google' } : rule?.price ? { price: rule.price, from: 'hand', on: rule.on } : null; }
 
 /**
  * Un valor por cuenta. Al vender salen antes los títulos comprados antes. lots: las compras de las que quedan títulos.
@@ -73,12 +75,14 @@ export function holdings(trades) {
 /** Los valores con su precio de hoy y las sumas. Lo que no tiene precio no entra en las sumas: priced dice cuántos entran. */
 export function portfolio(config, accounts, live = null, transactions = []) {
   const names = new Set(accounts.filter(a => a.type === 'investment' && a.status === 'active').map(a => a.id)), rules = readQuoting(config), stored = readTrades(config), { list: known, bare: unclear } = tradesIn(transactions, accounts, stored), all = holdings([...stored, ...known].filter(t => names.has(t.account)));
-  const seen = all.map(h => { const rule = rules.get(h.code) ?? rules.get(named(h.name)) ?? null, now = priceOf(rule, live), value = now ? worthOf(h.shares, now.price) : null; return { ...h, rule, now, value, gain: value === null ? null : value - h.cost, far: Boolean(now?.from === 'google' && h.last && (now.price > h.last.price * 1.5 || now.price < h.last.price / 1.5)) }; });
+  const seen = all.map(h => { const rule = rules.get(h.code) ?? rules.get(named(h.name)) ?? null, now = priceOf(rule, live), value = now ? worthOf(h.shares, now.price) : null; return { ...h, rule, now, value, gain: value === null ? null : value - h.cost, day: dayOf(h.shares, now), far: Boolean(now?.from === 'google' && h.last && (now.price > h.last.price * 1.5 || now.price < h.last.price / 1.5)) }; });
   const held = seen.filter(h => h.shares > 0 || h.waiting > 0).sort((a, b) => (b.value ?? b.cost) - (a.value ?? a.cost) || a.name.localeCompare(b.name, 'es')), gone = seen.filter(h => !(h.shares > 0 || h.waiting > 0));
-  const add = (list, f) => list.reduce((n, h) => n + f(h), 0), sums = list => { const ok = list.filter(h => h.value !== null && h.shares > 0), cost = add(ok, h => h.cost), value = add(ok, h => h.value); return { cost, value, gain: value - cost, priced: ok.length, bare: list.filter(h => h.shares > 0 && h.value === null).length }; };
+  const add = (list, f) => list.reduce((n, h) => n + f(h), 0), sums = list => { const ok = list.filter(h => h.value !== null && h.shares > 0), cost = add(ok, h => h.cost), value = add(ok, h => h.value), moving = ok.filter(h => h.day !== null); return { cost, value, gain: value - cost, day: moving.length ? add(moving, h => h.day) : null, still: ok.length - moving.length, before: add(moving, h => h.value - h.day), priced: ok.length, bare: list.filter(h => h.shares > 0 && h.value === null).length }; };
   return { held, gone, unclear, any: seen.length > 0, ...sums(held), realised: add(seen, h => h.realised), of: id => { const list = held.filter(h => h.account === id); return { list, ...sums(list) }; }, codes: [...new Set(held.map(h => h.rule?.code).filter(Boolean))].sort() };
 }
 
+/** La página de un código en Google Finance, con su gráfico. */
+export function googlePage(code) { const [place, name] = code.split(':'); return `https://www.google.com/finance/quote/${place === 'CURRENCY' ? `${name.slice(0, -3)}-${name.slice(-3)}` : `${name}:${place}`}`; }
 const PLACES = 'AMS|EPA|EBR|ELI|BIT|BME|ETR|FRA|LON|SWX|VTX|VIE|STO|CPH|HEL|WSE|NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN|BATS|OTCMKTS|TSE|TYO|HKG|ASX|CURRENCY', PLACE = new RegExp(`^(${PLACES})$`);
 /** Lo que se pega → «AMS:ABCD», o null. Google Finance escribe al revés en su dirección: ABCD:AMS. */
 export function googleCode(text) {
