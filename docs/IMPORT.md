@@ -36,7 +36,7 @@ La persona puede deshacer cualquier emparejamiento con «No es el mismo» o indi
 
 ## Valores de las cuentas de inversión
 
-El CSV del bróker dice qué valor es, cuántos títulos y cuánto se pagó. Se guarda aparte de los movimientos (`Config`, claves `titulos:`), al importar o en Inversiones, «Elegir el archivo», que solo guarda esto. Cada operación se reconoce por el identificador del banco: repetir el archivo no la repite.
+El CSV del bróker dice qué valor es, cuántos títulos y cuánto se pagó. Las compras y ventas ya importadas sirven tal cual: el nombre está en su descripción, y los títulos, en su nota. Además, al importar, o en Inversiones con «Añadir compras», cada operación se guarda aparte (`Config`, claves `titulos:`), con el ISIN y también si no es un movimiento, como una entrega. Se reconoce por el identificador del banco, así que repetir el archivo no la repite, y la que está en los dos sitios cuenta una vez.
 
 - **Cálculo** (`src/domain/holdings.js`). El coste es el dinero que salió, con su comisión. Al vender salen antes los títulos comprados antes. La ganancia de lo vendido va aparte, después de comisiones e impuestos. Solo informa: no cambia saldos ni «Disponible hoy».
 - **Precio de hoy** (`src/data/quotes.js`). La persona pone una vez el código de Google de cada valor. La app escribe en la hoja «Precios de hoy» una fórmula `GOOGLEFINANCE` por código y lee el resultado; lo que no está en euros se convierte. Esa hoja no es del modelo: se puede borrar y vuelve sola. Se pide al abrir Inversiones, como mucho cada 10 minutos. Google da el precio con hasta 20 minutos de retraso y no deja leer el histórico desde fuera de la hoja.

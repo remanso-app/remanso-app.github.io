@@ -51,6 +51,16 @@ test('al importar los movimientos se guardan también los valores, y al deshacer
   const h = await family(), st = readBrokerExport(HEAD, [buy('2027-02-02', A, '10', '100.00'), buy('2027-03-02', A, '1', '11.00')]), plan = planImport(h.model(), { statement: st, accountId: h.id('Bróker'), investmentId: h.id('Fondo') }), out = importChanges(h.model(), plan); await h.p.commit(out.changes);
   assert.equal(h.view().holdings.held[0].shares, 11e8, 'también lo comprado antes de empezar la cuenta'); assert.equal(newTrades(h.model(), st).length, 0); await h.p.commit(undoImport(h.p, h.model(), out.batchId)); assert.equal(h.view().holdings.any, false);
 });
+test('los movimientos ya importados bastan, y con el archivo no se cuentan dos veces', async () => {
+  const h = await family(), rows = [buy('2027-02-02', A, '10', '100.00', { price: '10' }), buy('2027-03-02', A, '1.5', '16.50', { price: '11' }), buy('2027-03-02', A, '1.5', '16.50', { price: '11' }), sell('2027-03-05', A, '-2', '30.00', { price: '15' }), buy('2027-03-06', B, '1234.5', '50.00')], st = readBrokerExport(HEAD, rows), plan = planImport(h.model(), { statement: st, accountId: h.id('Bróker'), investmentId: h.id('Fondo') });
+  await h.p.commit(importChanges(h.model(), plan).changes.filter(c => c.table !== 'Config')); const pick = () => h.view().holdings.held.map(x => [x.name, x.shares / 1e8, x.cost, x.realised]).sort(), before = pick();
+  assert.deepEqual(before, [['Valor 1', 1, 1100, 800], ['Valor 2', 1234.5, 5000, 0]]); await h.p.commit(saveQuote(h.model(), h.view().holdings.held.find(x => x.name === 'Valor 1').code, { code: '', price: '12' })); assert.equal(h.view().holdings.value, 1200);
+  await h.load(rows.slice(1)); assert.deepEqual(pick(), before, 'lo que está en los dos sitios cuenta una vez'); assert.equal(h.view().holdings.value, 1200, 'conserva el precio al saber el ISIN');
+});
+test('una compra sin cantidad no se inventa: se dice cuántas faltan', async () => {
+  const h = await family(), st = readBrokerExport(HEAD, [buy('2027-03-02', A, '', '16.50')]), plan = planImport(h.model(), { statement: st, accountId: h.id('Bróker'), investmentId: h.id('Fondo') }); await h.p.commit(importChanges(h.model(), plan).changes.filter(c => c.table !== 'Config'));
+  assert.deepEqual([h.view().holdings.any, h.view().holdings.unclear], [false, 1]); assert.match(String(ACCOUNT_VIEWS.inversiones(h.view())), /Hay 1 compra o venta guardada, pero sin la cantidad/);
+});
 test('la pantalla enseña cada valor, y su detalle, cada compra', async () => {
   const h = await family(); assert.match(String(ACCOUNT_VIEWS.inversiones(h.view())), /Elegir el archivo/); await h.load([buy('2027-02-02', A, '10', '1000.00'), buy('2027-03-02', A, '10', '1200.00'), buy('2027-03-02', B, '4', '400.00'), sell('2027-03-03', B, '4', '390.00')]); await h.p.commit(saveQuote(h.model(), A, { code: '', price: '115' }));
   const s = h.view(), seen = String(ACCOUNT_VIEWS.inversiones(s)); for (const t of [/Vale hoy/, /2\.300,00/, /\+100,00/, /\+4,5 %/, /Ya vendidos \(1\)/, /\u221210,00/, /Anotado en las cuentas/]) assert.match(seen, t);
