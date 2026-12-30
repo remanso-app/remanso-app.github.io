@@ -17,6 +17,7 @@ import { toRefine, toSort, unsorted } from '../usecases/sorting.js';
 import { firstSalary } from '../usecases/first-salary.js';
 import { strays } from '../usecases/salaries.js';
 import { isReinvested } from '../domain/reinvested.js';
+import { portfolio } from '../domain/holdings.js';
 import { drifts } from '../usecases/origin.js';
 import { misplaced } from '../usecases/misplaced.js';
 import { dueBooks } from '../domain/dues.js';
@@ -36,7 +37,7 @@ export function screen({ provider, user, model, memory }) {
   // Lo que solo está en cuentas desactivadas se ve al abrir esas cuentas, no en las listas de cada mes.
   const off = offAccounts(data), sides = t => pairs.get(t.transferId) ?? [t], counts = t => sides(t).some(x => !off.has(x.accountId));
   for (const c of data.categories) same.set(c.name, (same.get(c.name) ?? 0) + 1);
-  const investments = new Set(data.accounts.filter(a => a.type === 'investment').map(a => a.id)); let swollen = null, base = null, tried = null, pairsFound = null, book = null, sorting = null, paysFound = null, firstPay, astray = null, noted = null, net = null, trips = null, ideas = null, books = null, review = null; const between = () => new Set(s.likely.pairs.filter(p => p.sure).flatMap(p => [p.out.id, p.into.id]).concat(s.likely.groups.filter(g => g.to).flatMap(g => g.list.map(t => t.id)))); const run = extra => forecast(model.counted, current, now, { months: 11, extra }), usual = () => base ??= run(null), shown = () => memory.extra ? tried ??= run(memory.extra) : usual();
+  const investments = new Set(data.accounts.filter(a => a.type === 'investment').map(a => a.id)); let stocks = null, swollen = null, base = null, tried = null, pairsFound = null, book = null, sorting = null, paysFound = null, firstPay, astray = null, noted = null, net = null, trips = null, ideas = null, books = null, review = null; const between = () => new Set(s.likely.pairs.filter(p => p.sure).flatMap(p => [p.out.id, p.into.id]).concat(s.likely.groups.filter(g => g.to).flatMap(g => g.list.map(t => t.id)))); const run = extra => forecast(model.counted, current, now, { months: 11, extra }), usual = () => base ??= run(null), shown = () => memory.extra ? tried ??= run(memory.extra) : usual();
   const s = {
     ...memory, provider, user, model, users, chart: chart(), canEdit: provider.capabilities.canEdit, accounts: inOrder(model.accounts, data.config), conflicts: provider.conflicts(), damaged: provider.damaged, checks: provider.list('BalanceChecks'), config: data.config, configRows: provider.list('Config'), unbalanced: !current.ok,
     driveUrl: `https://docs.google.com/spreadsheets/d/${encodeURIComponent(provider.documentId)}/edit`,
@@ -71,6 +72,8 @@ export function screen({ provider, user, model, memory }) {
     get overdue() { return overdue(model.accounts, savedStatements(data.config), model.today); },
     /** Inversiones con un saldo inicial que ya incluía compras sumadas después. */
     get drifts() { return swollen ??= drifts(provider, model); },
+    /** Los valores de las cuentas de inversión en uso, con los últimos precios que dio Google. */
+    prices: provider.prices ?? null, get holdings() { return stocks ??= portfolio(data.config, model.accounts.filter(a => a.type === 'investment' && !off.has(a.id)), new Map(provider.prices?.list ?? [])); },
     /** Gastos guardados en una cuenta de inversión. */
     get misplaced() { return astray ??= misplaced(model); },
     /** Qué se compró por internet, y a qué categorías va cada gasto si está dividido. */

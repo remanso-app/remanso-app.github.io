@@ -96,5 +96,5 @@ export function planImport(model, { statement, accountId, investmentId = null, c
   const inside = t => statement.from && t.bankDate >= statement.from && t.bankDate <= statement.to;
   /** Pendientes y previstos que podrían ser una fila, por si la persona reconoce uno que la app no ha visto. */
   const candidates = r => pending.filter(t => !used.has(t.id) && t.type !== 'transfer' && Math.sign(t.amount) === Math.sign(r.amount) && Math.abs(days(when(t), r.date)) <= FAR).sort((a, b) => Math.abs(days(when(a), r.date)) - Math.abs(days(when(b), r.date))).slice(0, 6);
-  return { account, rows: out, statement, candidates, missing: mine.filter(t => t.status === 'posted' && inside(t) && !used.has(t.id)).sort((a, b) => a.bankDate.localeCompare(b.bankDate)) };
+  return { account, investmentId, rows: out, statement, candidates, missing: mine.filter(t => t.status === 'posted' && inside(t) && !used.has(t.id)).sort((a, b) => a.bankDate.localeCompare(b.bankDate)) };
 }

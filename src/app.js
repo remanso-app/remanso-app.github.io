@@ -39,6 +39,7 @@ import { monthIn, DUE_FORMS, dueTitle } from './ui/dues.js';
 import { nextQuestion, OWN_FORMS, ownStart } from './ui/own.js';
 import { openRange, tapDay, turnMonth } from './ui/range.js';
 import { chosenContracts, toContracts } from './ui/contracts.js';
+import { HOLDING_FORMS } from './ui/holdings.js';
 import { saveContracts } from './usecases/contracts.js';
 import { fitTrip, fitWho, TRIP_FORMS } from './ui/trips.js';
 import { removeTrip } from './usecases/trips.js';
@@ -78,11 +79,11 @@ if (self !== top) { document.body.textContent = 'Abre la app directamente en su 
 const slot = key => ({ get: () => { try { return localStorage.getItem(key); } catch { return null; } }, set: x => { try { if (x) localStorage.setItem(key, x); else localStorage.removeItem(key); } catch { /* sin almacenamiento */ } } });
 // account es el correo con el que se entró: Google lo usa para no volver a preguntar la cuenta. No da acceso a nada.
 const remembered = slot('finanzas.documento'), account = slot('finanzas.cuenta');
-Object.assign(FORMS, DUE_FORMS, MAILBOX_FORMS, OWN_FORMS, TRIP_FORMS);
+Object.assign(FORMS, DUE_FORMS, HOLDING_FORMS, MAILBOX_FORMS, OWN_FORMS, TRIP_FORMS);
 const call = googleApi({ getToken: auth.getToken, dropToken: auth.signOut });
 const drive = new DriveFiles(call);
 const state = { ready: false, busy: '', error: '', user: null, data: null, invited: null, loadedAt: 0, shared: [] };
-const fresh = () => ({ open: '', filter: 'todos', query: '', extra: null, report: null, lastAccount: null, accountId: '', months: 4, within: freshWithin(), tampered: [], imp: null, busyFile: '', fileError: '', unread: null, arch: null, folder: null, sort: freshSorting(), folds: new Set(), queue: [], arrived: 0, stuck: [], mail: null, own: new Map(), square: null });
+const fresh = () => ({ open: '', filter: 'todos', query: '', extra: null, report: null, lastAccount: null, accountId: '', months: 4, within: freshWithin(), tampered: [], imp: null, busyFile: '', fileError: '', unread: null, arch: null, folder: null, sort: freshSorting(), folds: new Set(), queue: [], arrived: 0, stuck: [], mail: null, own: new Map(), square: null, pricing: false, priceError: '', pricedAt: 0 });
 let toastTimer, view = 'inicio', s = null, memory = fresh(), form = null, stale = false, checked = null, voice = null, gathering = false, later = false; const box = globalThis.NoteBox, who = newId();
 
 const say = t => { $('#toast').textContent = t; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 5000); };
@@ -114,7 +115,7 @@ function draw(focus) {
     const account = s.accounts.find(a => a.id === id); const together = id === TOGETHER && s.accounts.some(a => a.status === 'active'); if (view === 'cuenta' && !account && !together) { view = 'cuentas'; history.replaceState(null, '', '#cuentas'); }
     const section = view !== 'cuenta' ? view : account?.type === 'investment' ? 'inversiones' : 'cuentas';
     main.dataset.v = view; render(main, VIEWS[view](s)); render($('#nav'), navigation(section, s)); render($('#tabs'), tabs(section, s.canEdit));
-    mount(i => PAGES[view](s, i)); settle(); paintChart(); if (view === 'extractos') audience(); if (view === 'configuracion') askMailbox();
+    mount(i => PAGES[view](s, i)); settle(); paintChart(); if (view === 'extractos') audience(); if (view === 'configuracion') askMailbox(); if (view === 'inversiones') askPrices();
   }
   paintAge(); still(); if (focus) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
 }
@@ -199,6 +200,7 @@ const ACTIONS = {
   'own-undo': () => confirm('¿Deshacer lo último? Esos movimientos volverán a estar como antes.') && change(() => undoSettled(state.data, s.model), 'Deshecho', true),
   'square-list': () => openForm('square-list', {}), square: b => openForm('square', { a: s.model.accounts.find(a => a.id === b.dataset.id) }),
   'plain-sum': () => openForm('plain-sum', {}),
+  security: b => openForm('security', { id: b.dataset.id }),
   drift: b => openForm('drift', { id: b.dataset.id }),
    misplaced: () => openForm('misplaced', {}),
   'split-transfer': b => { const t = s.find(b.dataset.id); return confirm(t.type === 'transfer' ? '¿Separarlos? Cada uno volverá a contar en su cuenta, con la categoría que tenía. Si la app añadió uno para completar la pareja, se borrará.' : '¿Volver a contarlo como ingreso o gasto?') && change(() => splitTransfer(state.data, s.model, t), 'Movimientos separados', true); },
@@ -399,6 +401,15 @@ async function askMailbox(again = false) {
   const mail = savedMailbox(s.config), mine = memory; if (!mail?.url || (mine.mail && !again && !(mine.mail.error && Date.now() - mine.mail.at > 20000))) return; mine.mail = { known: false };
   try { mine.mail = { ...await ask(mail, 'hello'), known: true, here: (await box.key())?.id ?? null }; } catch (e) { mine.mail = failed(e); } if (memory === mine && view === 'configuracion' && location.hash !== NOTE) keepScroll();
 }
+/** Pide a Google los precios de los valores si los que hay son de otros códigos o de hace más de 10 minutos. Sin permiso en curso, se ven los últimos. */
+async function askPrices(now = false) {
+  const { data } = state, mine = memory, codes = s?.holdings.codes ?? []; if (mine.pricing || !data?.opened || !auth.getToken() || !codes.length) return;
+  const same = data.prices?.codes === codes.join(' '), wait = Date.now() - mine.pricedAt; if (!now && (wait < 30000 || (same && Date.now() - data.prices.at < 600000))) return;
+  const show = () => { if (memory === mine && state.data === data && view === 'inversiones' && location.hash !== NOTE) keepScroll(); }; Object.assign(mine, { pricing: true, priceError: '', pricedAt: Date.now() }); show();
+  try { await data.loadPrices(codes); } catch (e) { mine.priceError = explain(e); } finally { mine.pricing = false; show(); }
+}
+/** Lee el archivo del bróker solo para saber qué valores hay. */
+const openTrades = file => busy(async () => { const { statement } = await readFile(file, savedFormats(s.model), s.model.today); if (!statement) throw new AppError('Ese archivo no es el de movimientos de un bróker.'); openForm('load-trades', { statement, name: file.name }); });
 const failed = e => ({ known: true, error: explain(e), at: Date.now() });
 /** Cambia algo del buzón y vuelve a mirar cómo queda. */
 const mailAct = (fn, message) => busy(async () => { await fn(savedMailbox(s.config)); if (message) say(message); await askMailbox(true); });
@@ -521,6 +532,7 @@ document.addEventListener('toggle', e => { const paper = memory.arch?.items[e.ta
 document.addEventListener('change', e => {
   const t = e.target, f = t.form, { imp } = memory;
   if (t.id === 'import-file') { const file = t.files[0]; t.value = ''; return file && openFile(file); }
+  if (t.id === 'trades-file') { const file = t.files[0]; t.value = ''; return file && openTrades(file); }
   if (t.id === 'import-shots') { const files = [...t.files]; t.value = ''; return files.length && openShots(files); }
   if (t.id === 'paper-files') { const files = [...t.files]; t.value = ''; return files.length && addPapers(files); }
   if (t.dataset.paperOn) { memory.arch.items[+t.dataset.paperOn].on = t.checked; return repaper(`[data-paper-on="${t.dataset.paperOn}"]`); }
@@ -574,7 +586,7 @@ document.addEventListener('submit', e => {
     const p = out.close !== undefined && s.model.periods[out.close].from;
     await store(() => p ? s.model.periods.find(x => x.from === p).closed || closePeriod(state.data, s.model, out.close) : state.data.commit(ifUnseen(state.data, form.seen, out.changes, 'Otra persona ha cambiado esto mientras tanto. Ciérralo y ábrelo otra vez para ver cómo está ahora.')), out.message, out.pour);
     if (out.then?.startsWith('own')) memory.own.clear(); if (out.then) openForm(out.then === 'own-next' ? nextQuestion(s) ? 'own-ask' : 'own-done' : out.then, {});
-    if (p) memory.report = null; if (memory.stuck.length) collect(); if (['mailbox', 'bot'].includes(form.name)) await askMailbox(true);
+    if (p) memory.report = null; if (memory.stuck.length) collect(); if (['mailbox', 'bot'].includes(form.name)) await askMailbox(true); if (out.prices) askPrices(true);
   });
 });
 // Al cerrar un formulario se deja de escuchar y se abre lo siguiente que se haya compartido.

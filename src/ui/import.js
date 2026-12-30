@@ -20,7 +20,7 @@ import { contractsStep } from './contracts.js';
 import { shotStatement } from '../usecases/shots.js';
 import { beginAt, modelAfter, startChoices, startingAt } from '../usecases/starting.js';
 
-const PAGE = 60, ACCEPT = '.pdf,.csv,.txt,.xlsx,application/pdf,text/csv,text/plain,text/comma-separated-values,application/csv,application/vnd.ms-excel,application/octet-stream,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const PAGE = 60; export const ACCEPT = '.pdf,.csv,.txt,.xlsx,application/pdf,text/csv,text/plain,text/comma-separated-values,application/csv,application/vnd.ms-excel,application/octet-stream,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`, moves = n => count(n, 'movimiento', 'movimientos');
 const settingsOf = p => { try { return { ...JSON.parse(p.settings || '{}'), id: p.id, version: p.version, accountId: p.accountId }; } catch { return { id: p.id, version: p.version, accountId: p.accountId }; } };
 export const savedFormats = model => model.data.importProfiles.map(settingsOf);

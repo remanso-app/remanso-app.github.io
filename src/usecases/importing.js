@@ -8,6 +8,8 @@ import { plain } from '../import/values.js';
 import { lacksCard, withCard } from '../import/card.js';
 import { missingAdds, takes } from '../import/match.js';
 import { SPLIT } from '../domain/shares.js';
+import { TRADE } from '../domain/holdings.js';
+import { tradeChanges } from './holdings.js';
 import { setParts } from './split.js';
 import { realPayee } from '../import/classify.js';
 import { budgetDateFor, reserveBalance } from './movements.js';
@@ -61,6 +63,8 @@ export function importChanges(model, plan, { fileName = '', profile = null, begi
     } else { const id = newId(); changes.push(change('Transactions', { ...fresh, id, type: mode === 'r' ? 'expense' : row.amount < 0 ? 'expense' : 'income', categoryId: category }), ...(r.split ? setParts(model, id, partsWith(r, category)) : [])); }
   }
   if (changes.some(c => c.table === 'Transactions' && c.record.type === 'expense' && c.record.accountId === account.id)) assertSpends(model, account.id);
+  // Las operaciones con valores van aparte, también las de filas que no mueven dinero o que son de antes de empezar la cuenta.
+  if (plan.investmentId) changes.push(...tradeChanges(model, statement, plan.investmentId));
   const result = balanceAfter(model, account, changes, statement.to);
   if (statement.closing !== null && result === statement.closing) changes.push(change('BalanceChecks', { accountId: account.id, date: statement.to, balance: statement.closing }));
   const filled = rows.filter(r => r.state === 'fill').length, divided = rows.filter(r => r.state === 'divide' && r.on).length, noted = rows.filter(r => r.state === 'note' || (r.state === 'divide' && !r.on)).length; return { changes, batchId, count: rows.length - filled - divided - noted, filled, divided, completed: noted };
@@ -91,6 +95,7 @@ export function undoImport(provider, model, batchId) {
   for (const table of ['ReserveMovements', 'BalanceChecks']) for (const r of provider.list(table)) if (gone.has(r.transactionId) || provider.rows[table].some(x => x.id === r.id && x.version === 1 && x.commitId === batch.commitId)) changes.push({ table, op: 'delete', record: { id: r.id, version: r.version } });
   // Lo que se dividió vuelve a estar entero.
   for (const r of provider.list('Config')) if (r.key.startsWith(SPLIT) && (gone.has(r.key.slice(SPLIT.length)) || provider.rows.Config.some(x => x.id === r.id && x.version === 1 && x.commitId === batch.commitId))) changes.push({ table: 'Config', op: 'delete', record: { id: r.id, version: r.version } });
+  for (const r of provider.list('Config')) if (r.key.startsWith(TRADE) && provider.rows.Config.some(x => x.id === r.id && x.version === 1 && x.commitId === batch.commitId)) changes.push({ table: 'Config', op: 'delete', record: { id: r.id, version: r.version } });
   // Una cuenta que nació con la importación se va con ella, salvo que ya se use para algo más.
   for (const { id } of provider.rows.Accounts.filter(r => r.commitId === batch.commitId && r.version === 1)) {
     const account = provider.get('Accounts', id), leaving = new Set(changes.filter(c => c.op === 'delete').map(c => c.record.id)), stays = (table, test) => provider.list(table).filter(r => test(r) && !leaving.has(r.id)), mine = r => r.accountId === id, profiles = stays('ImportProfiles', mine);

@@ -32,6 +32,15 @@ Los archivos y las fotos se leen en el dispositivo. Solo llega a la hoja lo que 
 
 La persona puede deshacer cualquier emparejamiento con «No es el mismo» o indicar uno que la app no vio. Si dos partes ya se guardaron como gasto e ingreso, se unen después desde la app (ver FINANCIAL_RULES.md).
 
+## Valores de las cuentas de inversión
+
+El CSV del bróker dice qué valor es, cuántos títulos y cuánto se pagó. Se guarda aparte de los movimientos (`Config`, claves `titulos:`), al importar o en Inversiones, «Elegir el archivo», que solo guarda esto. Cada operación se reconoce por el identificador del banco: repetir el archivo no la repite.
+
+- **Cálculo** (`src/domain/holdings.js`). El coste es el dinero que salió, con su comisión. Al vender salen antes los títulos comprados antes. La ganancia de lo vendido va aparte, después de comisiones e impuestos. Solo informa: no cambia saldos ni «Disponible hoy».
+- **Precio de hoy** (`src/data/quotes.js`). La persona pone una vez el código de Google de cada valor. La app escribe en la hoja «Precios de hoy» una fórmula `GOOGLEFINANCE` por código y lee el resultado; lo que no está en euros se convierte. Esa hoja no es del modelo: se puede borrar y vuelve sola. Se pide al abrir Inversiones, como mucho cada 10 minutos. Google da el precio con hasta 20 minutos de retraso y no deja leer el histórico desde fuera de la hoja.
+- **Sin precio de Google** se puede escribir a mano. Un valor sin precio no entra en las sumas y se dice.
+- **Avisos:** si faltan compras, si ha habido canjes o divisiones, o si el precio se aleja mucho del de la última compra, que suele ser un código equivocado.
+
 ## Número de la otra cuenta
 
 - **El de las cuentas propias** se escribe al editar cada una (`src/domain/iban.js`, `src/usecases/ibans.js`). Sus cifras de control se comprueban y no se puede repetir en dos cuentas.

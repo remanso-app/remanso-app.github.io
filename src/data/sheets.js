@@ -2,6 +2,7 @@
 import { DataProvider } from './provider.js';
 import { decode } from './records.js';
 import { SCHEMA_VERSION, TABLES, columns } from './schema.js';
+import { askPrices } from './quotes.js';
 import { AccessError, AppError, NetworkError } from './errors.js';
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets', DRIVE = 'https://www.googleapis.com/drive/v3';
@@ -16,7 +17,7 @@ const SHAPE = JSON.stringify([SCHEMA_VERSION, Object.keys(TABLES).map(t => [t, c
 
 export class SheetsProvider extends DataProvider {
   /** onLoad se llama cada vez que hay datos recién leídos. */
-  constructor({ call, documentId, onLoad = () => {}, ...rest }) { super(rest); Object.assign(this, { call, documentId, onLoad, opened: false, loadedAt: 0 }); }
+  constructor({ call, documentId, onLoad = () => {}, ...rest }) { super(rest); Object.assign(this, { call, documentId, onLoad, opened: false, loadedAt: 0, prices: null }); }
   url(path = '') { return `${SHEETS}/${encodeURIComponent(this.documentId)}${path}`; }
 
   /** Crea en el Drive de quien entra un documento privado con todas las hojas. */
@@ -45,14 +46,19 @@ export class SheetsProvider extends DataProvider {
     this.opened = true; return this;
   }
   /** Lo que hace falta para volver a mostrar los datos sin preguntar a Google. */
-  snapshot() { const { documentId, loadedAt, capabilities, sheetIds, headers, rows, damaged } = this; return { shape: SHAPE, documentId, loadedAt, capabilities, sheetIds, headers: { ...headers }, rows: { ...rows }, damaged }; }
+  snapshot() { const { documentId, loadedAt, capabilities, sheetIds, headers, rows, damaged, prices } = this; return { shape: SHAPE, documentId, loadedAt, capabilities, sheetIds, headers: { ...headers }, rows: { ...rows }, damaged, prices }; }
   /** Proveedor con lo guardado en una copia, o null si la copia no sirve. Puede estar atrasado: antes de guardar hay que llamar a refresh. */
   static restore(kept, options) {
-    if (kept?.shape !== SHAPE) return null; const { documentId, loadedAt, capabilities, sheetIds, headers, rows, damaged } = kept, p = new SheetsProvider({ ...options, documentId });
-    Object.assign(p, { loadedAt, capabilities, sheetIds, headers, rows, damaged }); p.refold(); return p;
+    if (kept?.shape !== SHAPE) return null; const { documentId, loadedAt, capabilities, sheetIds, headers, rows, damaged, prices = null } = kept, p = new SheetsProvider({ ...options, documentId });
+    Object.assign(p, { loadedAt, capabilities, sheetIds, headers, rows, damaged, prices }); p.refold(); return p;
   }
   /** Trae lo que hay ahora en Google. La primera vez tras abrir una copia comprueba también el acceso y la versión del documento. */
   refresh(user) { return this.opened ? this.load() : this.open(user); }
+  /** Precios de hoy de esos códigos de Google. prices: { at, codes, list }, lo último que se supo; también va en la copia del dispositivo. */
+  async loadPrices(codes, options = {}) {
+    const list = codes.length ? await askPrices({ ...options, call: this.call, url: this.url(), canEdit: this.capabilities.canEdit, codes }) : new Map();
+    this.prices = { at: this.now().getTime(), codes: codes.join(' '), list: [...list] }; this.onLoad(this); return this.prices;
+  }
   async getCapabilities() {
     const f = await this.call(`${DRIVE}/files/${encodeURIComponent(this.documentId)}?fields=ownedByMe,trashed,capabilities(canEdit)&supportsAllDrives=true`);
     if (f.trashed) throw new AccessError('El documento está en la papelera de Google Drive.');

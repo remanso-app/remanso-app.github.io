@@ -52,7 +52,7 @@ Son opcionales ([cómo funcionan](MAILBOX.md)). Permiten apuntar sin iniciar ses
 ## Medidas en el código
 
 - Todo texto se escapa antes de mostrarse (`src/ui/html.js`) y una política CSP limita de dónde se carga código.
-- Los textos se guardan como texto; Google nunca los interpreta como fórmula.
+- Los textos se guardan como texto; Google nunca los interpreta como fórmula. Las únicas fórmulas son las de la hoja «Precios de hoy»: son fijas y el código de cada valor va en su propia celda, como texto.
 - La app no usa analítica ni escribe datos en la consola. El único código que se carga de fuera es el de Google; los lectores de PDF y de fotos están copiados en `vendor`, con versión fija y suma de comprobación.
 - El IBAN completo de una cuenta propia solo se guarda si alguien lo escribe en su configuración. Si no, para reconocerla bastan los últimos 10 caracteres, que se aprenden de los extractos. De la otra parte de un movimiento también se guardan solo esos 10, en su nota. Todo queda en el documento de Google de la familia y en la copia del dispositivo.
 - No funciona dentro de un marco de otra web.
