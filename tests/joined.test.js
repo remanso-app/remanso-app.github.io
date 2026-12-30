@@ -27,3 +27,8 @@ test('un nombre que sale en traspasos de varias cuentas es de la familia, y cada
   await h.pair(70, ['Común', '2027-02-20', 'Mueller, Alba'], ['Bróker', '2027-02-20', 'Traspaso']); assert.deepEqual(list(), [null, null]);
   h.p.capabilities = { canEdit: true }; const s = screen({ provider: h.p, user: { email: 'alba@example.com' }, model: h.model(), memory: { open: '', filter: 'todos', query: '', extra: null, accountId: '', months: 1, tampered: [], stuck: [], within: freshWithin() } }), ids = [...String(OWN_FORMS['own-joined'].open(s)).matchAll(/data-do="movement"[^>]*data-id="(\w+)"/g)].map(m => m[1]); assert.equal(ids.length, 2); assert.ok(ids.every(id => s.find(id)));
 });
+test('un envío devuelto no extraña: en la otra cuenta se anula', async () => {
+  const h = await family(), why = () => joinedPairs(h.model(), PEOPLE).map(g => g.why); await h.put('Bróker', '2027-01-05', 1, 'Intereses'); await h.put('Bróker', '2027-03-10', 1, 'Intereses');
+  await h.pair(2000, ['Común', '2027-02-10', 'Alba Müller'], ['Bróker', '2027-02-10', 'Alba Müller', false]); assert.deepEqual(why(), ['bank']);
+  await h.pair(2000, ['Bróker', '2027-02-13', 'Alba Müller', false], ['Común', '2027-02-13', 'Alba Müller']); assert.deepEqual(why(), [null, null]);
+});
