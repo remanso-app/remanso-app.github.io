@@ -11,6 +11,13 @@ export const saysOwn = text => OWN.test(plain(text));
 const tokens = t => new Set(plain(t).split(/[^\p{L}]+/u).filter(w => w.length > 2));
 /** ¿Es el nombre completo de alguien de la familia? Con una sola palabra en común no basta. */
 export const isPerson = (text, people) => { const all = tokens(text); return people.some(n => [...tokens(n)].filter(w => all.has(w)).length > 1); };
+/** Palabras que llevan muchas cuentas y no dicen cuál es. */
+const COMMON = tokens('cuenta konto girokonto tagesgeld bank banco ahorro ahorros comun inversion efectivo diaria casa familia nomina para der die das del von');
+/** ¿Nombra este texto esa cuenta? El nombre de una persona no cuenta: envía dinero a varias. */
+export const namesAccount = (text, account, people = []) => { const said = tokens(text), family = new Set(people.flatMap(n => [...tokens(n)])); return [...tokens(account)].some(w => said.has(w) && !COMMON.has(w) && !family.has(w)); };
+/** El banco dice que un envío no llegó y vuelve. */
+const RETURNED = /ruck(uberweisung|ueberweisung|buchung|gabe|lauf|zahlung)|rueck(ueberweisung|buchung|gabe|lauf|zahlung)|retoure|storno|zuruckgewiesen|abgelehnt|rejected|returned|reversal|devuelt|devoluci|rechazad/;
+export const saysReturned = text => RETURNED.test(plain(text));
 /** Nombre con el que se comparan, o vacío si no dice quién es. */
 export const ownName = text => { const key = payeeKey(text); return !key || VAGUE.test(key) || sellsAll(text) ? '' : key; };
 export const ownKey = (accountId, amount, text) => { const name = ownName(text); return name && `${accountId}:${amount < 0 ? '-' : '+'}:${name}`; };

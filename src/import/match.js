@@ -6,7 +6,7 @@ import { occurrences } from '../domain/recurrence.js';
 import { periodOf } from '../domain/periods.js';
 import { alike, buildBook, guess, payeeKey, realPayee } from './classify.js';
 import { lacksCard } from './card.js';
-import { ownBook } from './own.js';
+import { namesAccount, ownBook, saysReturned } from './own.js';
 import { plain } from './values.js';
 import { sellsAll } from './shops.js';
 
@@ -22,19 +22,23 @@ export const takes = r => r.on || (r.state === 'divide' && r.due);
 const LATE = 10, EARLY = 3, PLAN = 10, NEAR = 5, FAR = 20, SAME = 3;
 /** Dinero entre cuentas propias: días entre una parte y la otra, e importe desde el que se propone solo por coincidir. */
 export const BETWEEN = 5, MINIMUM = 1000;
+/** Días que puede tardar en volver un envío que no llegó. */
+const BACK = 20;
 
 /**
  * choices: por fila, lo que ha cambiado la persona: { on, what, apart }. apart separa la fila de lo que se le había emparejado.
  * what: '' | 'c:<categoría>' | 'r:<categoría>' (devolución) | 't:<cuenta>' (dinero entre cuentas propias).
  * Un archivo con varias cuentas añade a cada fila lo que dice de ella: pair (su categoría), hint (la de la familia que le corresponde), own (es dinero entre cuentas propias) y to (en cuál está la otra mitad). Una captura añade near: la cuenta propia que se llama así, o null.
  * Si la cuenta está desactivada (aside), se guarda su historial sin más: no se le buscan pagos previstos ni le afectan los meses cerrados, y en las demás cuentas no se añade nada.
+ * unsure: por qué no se sabe si es dinero entre cuentas propias. Coinciden el importe, la fecha o un nombre, y nada más: sale sin marcar, y no se une ni se añade nada en otra cuenta hasta que la persona lo marca. people: nombres de la familia, que no dicen a qué cuenta fue.
+ * returned: es un envío que volvió. Se anota como dinero que vuelve de la misma cuenta a la que se envió, y allí se anula.
  * Cada fila sale con state: 'skip' | 'known' | 'fill' (ya está, pero le falta la categoría que trae el archivo) | 'note' (ya está, y solo se le añade a la nota lo que le falta: el concepto, que se pagó con tarjeta o el número de la otra cuenta) | 'divide' (ya está, y el archivo lo trae repartido entre varias categorías) | 'join' | 'expected' | 'pair' | 'new'.
  */
-export function planImport(model, { statement, accountId, investmentId = null, choices = new Map(), tails = new Map() }) {
+export function planImport(model, { statement, accountId, investmentId = null, choices = new Map(), tails = new Map(), people = [] }) {
   const { data, today } = model, account = data.accounts.find(a => a.id === accountId), aside = isOff(account), book = buildBook(data), used = new Set(), found = new Map(), rows = statement.rows, periods = [...model.periods, model.next];
   const closed = date => Boolean(periodOf(periods, date)?.closed), said = r => [realPayee(r), r.payee, r.text].join(' ');
   const early = r => r.date < account.openingDate, skip = r => r.skip ?? (early(r) ? `Es anterior al ${formatDate(account.openingDate)}, cuando empieza la cuenta. Ya está en su saldo inicial` : r.date > today ? 'Tiene fecha futura' : null);
-  const free = rows.filter(r => !skip(r) && !choices.get(r.n)?.apart), take = (r, state, target, sure) => { found.set(r.n, { state, target, sure }); used.add(target.id); }, open = r => !found.has(r.n);
+  const free = rows.filter(r => !skip(r) && !choices.get(r.n)?.apart), take = (r, state, target, sure, unsure = null) => { found.set(r.n, { state, target, sure, unsure }); used.add(target.id); }, open = r => !found.has(r.n);
   const mine = data.transactions.filter(t => t.accountId === accountId), index = list => { const m = new Map(); for (const t of list) m.set(t.amount, [...(m.get(t.amount) || []), t]); return m; }, posted = index(mine.filter(t => t.status === 'posted')), waiting = mine.filter(t => t.status !== 'posted');
   // Lo que vino de otro archivo ya está; lo anotado a mano se une a su fila. En un mes cerrado no se toca nada.
   const already = t => t.importBatchId || closed(t.budgetDate) ? 'known' : 'join';
@@ -56,17 +60,39 @@ export function planImport(model, { statement, accountId, investmentId = null, c
       if (ratio === 1) pairs.push([d + (similar ? 0 : 3), r, t.virtual ? 'expected' : 'join', t]); else if (similar && t.type !== 'transfer' && ratio > (known ? 0.5 : 0.75) && ratio < (known ? 2 : 1.34)) pairs.push([20 + d, r, t.virtual ? 'expected' : 'join', t]);
     }
   }
+  const quiet = new Set(data.accounts.filter(isOff).map(a => a.id));
   // Con ese nombre, en esta cuenta, siempre ha sido dinero hacia la misma cuenta. Una regla de la familia manda más.
   const own = aside ? null : ownBook(data), ruled = r => book.rules.some(x => plain(said(r)).includes(x.find)), usual = r => { const id = own && (!r.own || 'near' in r) && !r.invest && !ruled(r) && (own.place(accountId, r.amount, realPayee(r)) ?? r.near); return id && !isOff(data.accounts.find(a => a.id === id)) ? id : null; };
   // Si el saldo de esa cuenta ya se comprobó con el banco después, añadirle la otra parte lo descuadraría: se decide a mano.
   const checked = (id, date) => data.balanceChecks?.some(c => c.accountId === id && c.date >= date), adds = r => { const id = usual(r); return id && !checked(id, r.date) ? id : null; };
-  // 3. Lo mismo con signo contrario en otra cuenta propia: es una transferencia, no un ingreso y un gasto.
-  const paidByReserve = new Set(data.reserveMovements.filter(m => m.kind === 'use').map(m => m.transactionId)), quiet = new Set(data.accounts.filter(isOff).map(a => a.id)), others = index(data.transactions.filter(t => t.accountId !== accountId && t.status === 'posted' && !t.transferId && (['income', 'expense'].includes(t.type) || (t.type === 'adjustment' && t.importBatchId)) && !closed(t.budgetDate) && !paidByReserve.has(t.id)));
-  for (const r of free.filter(open)) if (!r.invest) for (const t of others.get(-r.amount) || []) { const d = Math.abs(days(t.bankDate, r.date)), told = (r.to ?? tails.get(r.iban) ?? usual(r)) === t.accountId || tails.get(otherTail(t.notes)) === accountId, sounds = soundsLikeTransfer(said(r)) || soundsLikeTransfer(t.description);
-    // En el historial de una cuenta que no se revisa fila a fila, coincidir en importe no basta.
-    if (d <= BETWEEN && (told || (Math.abs(r.amount) >= MINIMUM && (r.own || sounds || !(aside || quiet.has(t.accountId)))))) pairs.push([30 + d - (told ? 20 : 0) - (sounds ? 5 : 0), r, 'pair', t]);
+  const names = new Map(data.accounts.map(a => [a.id, a.name])), invests = new Set(data.accounts.filter(a => a.type === 'investment').map(a => a.id)), calls = (text, id) => namesAccount(text, names.get(id), people), told = r => { const id = tails.get(r.iban); return id && id !== accountId ? id : null; };
+  // A qué otra cuenta fue una fila, y si solo lo dice un nombre o la categoría del archivo.
+  const place = r => {
+    const id = told(r) ?? r.to; if (id) return { id, unsure: id !== tails.get(r.iban) && invests.has(id) ? 'El archivo lo pone como inversión, pero no es una compra ni una venta de valores' : null };
+    const by = adds(r); return by && { id: by, unsure: by === r.near || calls(said(r), by) ? null : `Solo lo dice el nombre: otras veces fue dinero ${r.amount < 0 ? 'hacia' : 'desde'} esa cuenta` };
+  };
+  // Un envío que vuelve: el mismo importe salió antes de esta cuenta hacia otra propia, con el mismo nombre o diciendo el banco que lo devuelve.
+  const legs = new Map(); for (const t of data.transactions) if (t.transferId && t.accountId !== accountId) legs.set(t.transferId, t.accountId);
+  const backs = new Map(), gone = new Set(); if (!aside) for (const r of free.filter(open)) {
+    if (r.amount < 0 || r.invest || told(r)) continue; const says = saysReturned([said(r), r.kind].join(' ')), fits = (date, name) => date <= r.date && days(date, r.date) <= BACK && (says || payeeKey(realPayee(r)) === payeeKey(name));
+    const sent = [...(posted.get(-r.amount) || []).filter(t => legs.has(t.transferId) && fits(t.bankDate, t.merchant || t.description)).map(t => ({ key: t.id, date: t.bankDate, id: legs.get(t.transferId) })), ...free.filter(x => open(x) && x.amount === -r.amount && !x.invest && fits(x.date, realPayee(x))).map(x => ({ key: x, date: x.date, ...place(x) }))].filter(x => x.id && !invests.has(x.id) && !gone.has(x.key) && names.has(x.id) && !quiet.has(x.id)).sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (sent) { gone.add(sent.key); backs.set(r.n, { id: sent.id, unsure: says && !sent.unsure ? null : 'Salió antes el mismo importe hacia esa cuenta. Puede ser un envío devuelto' }); }
   }
-  for (const [, r, state, t] of pairs.sort((a, b) => a[0] - b[0])) if (open(r) && !used.has(t.id)) take(r, state, t, alike(said(r), t.merchant || t.description));
+  // 3. Lo mismo con signo contrario en otra cuenta propia: es una transferencia, no un ingreso y un gasto.
+  const paidByReserve = new Set(data.reserveMovements.filter(m => m.kind === 'use').map(m => m.transactionId)), others = index(data.transactions.filter(t => t.accountId !== accountId && t.status === 'posted' && !t.transferId && (['income', 'expense'].includes(t.type) || (t.type === 'adjustment' && t.importBatchId)) && !closed(t.budgetDate) && !paidByReserve.has(t.id)));
+  for (const r of free.filter(open)) if (!r.invest) {
+    const fits = []; for (const t of others.get(-r.amount) || []) {
+      const d = Math.abs(days(t.bankDate, r.date)), here = tails.get(otherTail(t.notes)) === accountId, sure = here || (told(r) ?? r.to) === t.accountId, mine = soundsLikeTransfer(said(r)), its = t.type === 'adjustment' || soundsLikeTransfer(t.description);
+      // El IBAN dice que fue a otra cuenta, o es un envío que ha vuelto.
+      if (d > BETWEEN || (!sure && (told(r) || backs.has(r.n)))) continue; const loose = aside || quiet.has(t.accountId), named = usual(r) === t.accountId;
+      // En el historial de una cuenta que no se revisa fila a fila, coincidir en importe no basta.
+      if (!sure && !named && !(Math.abs(r.amount) >= MINIMUM && (r.own || mine || its || !loose))) continue;
+      const clear = sure || loose || calls(said(r), t.accountId) || calls(t.description, accountId) || ((r.own || mine) && (its || !t.categoryId)) || (its && !category(r)); fits.push({ t, sure, clear, score: 30 + d - (sure ? 20 : clear ? 10 : 0) - (mine || its ? 5 : 0) });
+    }
+    const several = new Set(fits.filter(f => f.clear).map(f => f.t.accountId)).size > 1;
+    for (const f of fits) pairs.push([f.score, r, 'pair', f.t, f.sure || (f.clear && !several) ? null : f.clear ? 'Encaja con más de una cuenta' : 'Solo coinciden el importe y la fecha']);
+  }
+  for (const [, r, state, t, unsure] of pairs.sort((a, b) => a[0] - b[0])) if (open(r) && !used.has(t.id)) take(r, state, t, alike(said(r), t.merchant || t.description), unsure);
 
   const split = r => r.amount < 0 && r.split && [r.split, ...r.split.parts].every(p => book.kinds.get(p.categoryId) === 'expense');
   const out = rows.map(row => {
@@ -78,8 +104,10 @@ export function planImport(model, { statement, accountId, investmentId = null, c
       const lacks = { number, card, text, tags, due: due || card }; if (type === 'expense' && split(row) && !data.sharesOf.partsOf(hit.target).length) return { ...base, ...lacks, state: 'divide', split: row.split, on: choice.on ?? (!categoryId || [row.split.categoryId, ...row.split.parts.map(p => p.categoryId)].includes(categoryId)) };
       return id ? { ...base, ...lacks, state: 'fill', what, on: choice.on ?? what !== '' } : lacks.due ? { ...base, ...lacks, state: 'note', on: true } : base;
     }
-    const has = hit?.target.categoryId, proposed = has ?? (!row.own && ['income', 'expense', undefined].includes(hit?.target.type) ? category(row) : null), own = !hit && (row.invest ? investmentId : (tails.get(row.iban) !== accountId && tails.get(row.iban)) || row.to || adds(row));
+    const has = hit?.target.categoryId, proposed = has ?? (!row.own && ['income', 'expense', undefined].includes(hit?.target.type) ? category(row) : null), to = hit || row.invest ? null : backs.get(row.n) ?? place(row), own = !hit && (row.invest ? investmentId : to?.id);
     base.what = (choice.what?.startsWith('e:') ? null : choice.what) ?? (own ? `t:${own}` : proposed ? `${row.amount > 0 && book.kinds.get(proposed) === 'expense' ? 'r' : 'c'}:${proposed}` : '');
+    // Lo que ha elegido la persona ya no se pregunta.
+    base.unsure = aside ? null : hit?.unsure || (choice.what === undefined && to?.unsure) || null; base.returned = Boolean(!hit && backs.has(row.n) && base.what === `t:${to.id}`);
     if (split(row) && !has && !own && ['new', 'join'].includes(base.state)) { if (choice.what === undefined) base.what = `c:${row.split.categoryId}`; if (base.what[0] === 'c') base.split = row.split; }
     // Se sabe la categoría pero no la subcategoría: se señala para que la elija la persona.
     base.vague = !aside && base.state === 'new' && choice.what === undefined && !own && !base.split && base.what !== '' && guessed(row).whole;
@@ -91,7 +119,7 @@ export function planImport(model, { statement, accountId, investmentId = null, c
       if (to && (to.openingDate > row.date || isOff(to) || aside)) base.before = to;
       if (!aside && closed(row.date)) { const p = periodOf(periods, row.date); base.moved = periods.find(x => !x.closed && x.from > row.date); base.reason = `${p.name} está cerrado. Si lo marcas, contará para ${base.moved.name.toLowerCase()}`; }
     }
-    base.on = !base.problem && (choice.on ?? !(base.moved || row.doubt)); return base;
+    base.on = !base.problem && (choice.on ?? !(base.moved || row.doubt || base.unsure)); return base;
   });
   const inside = t => statement.from && t.bankDate >= statement.from && t.bankDate <= statement.to;
   /** Pendientes y previstos que podrían ser una fila, por si la persona reconoce uno que la app no ha visto. */

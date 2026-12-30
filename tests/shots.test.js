@@ -73,9 +73,9 @@ test('un envío a otra cuenta propia se propone como traspaso cuando el nombre d
 test('si el nombre vale para dos cuentas o es el de una persona, pregunta y no guarda nada por su cuenta', async () => {
   const h = await family(), plan = h.plan([['Fondo Ejemplo', '-50,00', 'Kapitalanlage'], ['Alba Ejemplo Inventada', '500,00', 'Sonstige Einnahmen'], ['Alguien', '20,00', 'Sparen']]); for (const r of plan.rows) { assert.match(r.problem, /entre vuestras cuentas/); assert.equal(r.on, false); }
 });
-test('lo que la familia ya dijo de ese nombre vale para la captura siguiente', async () => {
+test('lo que la familia ya dijo de ese nombre se propone en la captura siguiente, sin marcar', async () => {
   const h = await family(), one = h.plan([['Alguien', '20,00', 'Sparen']]), done = h.plan([['Alguien', '20,00', 'Sparen']], new Map([[one.rows[0].n, { what: `t:${h.id('Hucha')}`, on: true }]])); await h.do(importChanges(h.model, done).changes);
-  const r = h.plan(['15.03. Mo', ['Alguien', '30,00', 'Sparen']]).rows[0]; assert.deepEqual([r.what, r.on], [`t:${h.id('Hucha')}`, true]);
+  const r = h.plan(['15.03. Mo', ['Alguien', '30,00', 'Sparen']]).rows[0]; assert.deepEqual([r.what, r.on, Boolean(r.unsure)], [`t:${h.id('Hucha')}`, false, true]);
 });
 test('si el saldo de la otra cuenta ya se comprobó después, no le añade nada sin preguntar', async () => { const h = await family(); await h.p.save('BalanceChecks', { accountId: h.id('Fondo Ejemplo Bruno'), date: '2027-03-18', balance: 100000 }); const r = h.plan([['Fondo Ejemplo Bruno', '-50,00', 'Kapitalanlage']]).rows[0]; assert.match(r.problem, /entre vuestras cuentas/); assert.equal(r.on, false); });
 test('repetir las capturas no duplica, y deshacer lo deja como estaba', async () => {
