@@ -17,22 +17,22 @@ const named = name => name.trim().slice(0, 45).trim(), same = name => named(name
 const DEAL = /^(?:Compra|Venta) de (.+)$/, AMOUNT = /(\d[\d.]*(?:,\d+)?) títulos?/;
 /**
  * Las compras y ventas que ya están entre los movimientos, con la cantidad en su nota. Las que además vinieron del archivo (stored) no se repiten.
- * bare: cuántas no dicen la cantidad o de qué cuenta de inversión son.
+ * links: de cada movimiento, con sus dos partes, a su operación. bare: cuántas no dicen la cantidad o de qué cuenta de inversión son.
  */
 export function tradesIn(transactions, accounts, stored = []) {
   const kinds = new Map(accounts.map(a => [a.id, a.type])), mine = accounts.filter(a => a.type === 'investment'), pairs = new Map(), home = new Map(), codes = new Map(stored.map(t => [same(t.name), t.code])), have = new Map(), key = (account, at, cents) => `${account} ${at.slice(0, 10)} ${cents}`;
-  for (const t of stored) if (t.cents) { const k = key(t.account, t.at, t.cents); have.set(k, (have.get(k) ?? 0) + 1); }
+  for (const t of stored) if (t.cents) { const k = key(t.account, t.at, t.cents); have.set(k, [...(have.get(k) ?? []), t.id]); }
   for (const t of transactions) if (t.transferId) pairs.set(t.transferId, [...(pairs.get(t.transferId) ?? []), t]);
   const deals = transactions.filter(t => t.status === 'posted' && ['transfer', 'adjustment'].includes(t.type) && t.bankDate && kinds.get(t.accountId) !== 'investment' && DEAL.test(t.description)).map(t => ({ t, other: (pairs.get(t.transferId) ?? []).find(x => kinds.get(x.accountId) === 'investment') }));
   for (const { t, other } of deals) if (other) home.set(t.accountId, other.accountId);
-  const list = []; let bare = 0;
+  const list = [], links = new Map(); let bare = 0;
   for (const { t, other } of deals) {
     // De una compra anterior al saldo inicial solo está la parte del banco: va a la cuenta de inversión que se usa con él.
-    const account = other?.accountId ?? home.get(t.accountId) ?? (mine.length === 1 ? mine[0].id : null), k = account && key(account, t.bankDate, t.amount); if (k && have.get(k)) { have.set(k, have.get(k) - 1); continue; }
+    const account = other?.accountId ?? home.get(t.accountId) ?? (mine.length === 1 ? mine[0].id : null), k = account && key(account, t.bankDate, t.amount), link = id => { links.set(t.id, id); if (other) links.set(other.id, id); }; if (k && have.get(k)?.length) { link(have.get(k).shift()); continue; }
     const name = DEAL.exec(t.description)[1].trim(), said = AMOUNT.exec(t.notes ?? '') ?? AMOUNT.exec(other?.notes ?? ''), shares = said ? Math.round(Number(said[1].replaceAll('.', '').replace(',', '.')) * SHARE) : 0; if (!account || !shares || name === 'valores') { bare++; continue; }
-    list.push({ id: t.id, account, code: codes.get(same(name)) ?? named(name), name, at: t.bankDate, shares: t.amount < 0 ? shares : -shares, cents: t.amount, moved: false, pays: false });
+    link(t.id); list.push({ id: t.id, account, code: codes.get(same(name)) ?? named(name), name, at: t.bankDate, shares: t.amount < 0 ? shares : -shares, cents: t.amount, moved: false, pays: false });
   }
-  return { list, bare };
+  return { list, bare, links };
 }
 /** Cómo se sabe el precio de cada valor: { code } de Google, { price, on } a mano, o los dos. */
 export function readQuoting(config) {
@@ -74,11 +74,12 @@ export function holdings(trades) {
 
 /** Los valores con su precio de hoy y las sumas. Lo que no tiene precio no entra en las sumas: priced dice cuántos entran. */
 export function portfolio(config, accounts, live = null, transactions = []) {
-  const names = new Set(accounts.filter(a => a.type === 'investment' && a.status === 'active').map(a => a.id)), rules = readQuoting(config), stored = readTrades(config), { list: known, bare: unclear } = tradesIn(transactions, accounts, stored), all = holdings([...stored, ...known].filter(t => names.has(t.account)));
+  const names = new Set(accounts.filter(a => a.type === 'investment' && a.status === 'active').map(a => a.id)), rules = readQuoting(config), stored = readTrades(config), { list: known, bare: unclear, links } = tradesIn(transactions, accounts, stored), all = holdings([...stored, ...known].filter(t => names.has(t.account)));
   const seen = all.map(h => { const rule = rules.get(h.code) ?? rules.get(named(h.name)) ?? null, now = priceOf(rule, live), value = now ? worthOf(h.shares, now.price) : null; return { ...h, rule, now, value, gain: value === null ? null : value - h.cost, day: dayOf(h.shares, now), far: Boolean(now?.from === 'google' && h.last && (now.price > h.last.price * 1.5 || now.price < h.last.price / 1.5)) }; });
   const held = seen.filter(h => h.shares > 0 || h.waiting > 0).sort((a, b) => (b.value ?? b.cost) - (a.value ?? a.cost) || a.name.localeCompare(b.name, 'es')), gone = seen.filter(h => !(h.shares > 0 || h.waiting > 0));
+  const lots = new Map(held.flatMap(h => h.lots.filter(l => l.shares > 0).map(l => [l.id, { h, l }])));
   const add = (list, f) => list.reduce((n, h) => n + f(h), 0), sums = list => { const ok = list.filter(h => h.value !== null && h.shares > 0), cost = add(ok, h => h.cost), value = add(ok, h => h.value), moving = ok.filter(h => h.day !== null); return { cost, value, gain: value - cost, day: moving.length ? add(moving, h => h.day) : null, still: ok.length - moving.length, before: add(moving, h => h.value - h.day), priced: ok.length, bare: list.filter(h => h.shares > 0 && h.value === null).length }; };
-  return { held, gone, unclear, any: seen.length > 0, ...sums(held), realised: add(seen, h => h.realised), of: id => { const list = held.filter(h => h.account === id); return { list, ...sums(list) }; }, codes: [...new Set(held.map(h => h.rule?.code).filter(Boolean))].sort() };
+  return { held, gone, unclear, lotOf: id => lots.get(links.get(id)) ?? null, any: seen.length > 0, ...sums(held), realised: add(seen, h => h.realised), of: id => { const list = held.filter(h => h.account === id); return { list, ...sums(list) }; }, codes: [...new Set(held.map(h => h.rule?.code).filter(Boolean))].sort() };
 }
 
 /** La página de un código en Google Finance, con su gráfico. */

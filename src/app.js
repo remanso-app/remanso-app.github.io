@@ -419,8 +419,6 @@ async function askPrices(now = false) {
   const show = () => { if (memory === mine && state.data === data && view === 'inversiones' && location.hash !== NOTE) keepScroll(); }; Object.assign(mine, { pricing: true, priceError: '', pricedAt: Date.now() }); show();
   try { await data.loadPrices(codes); } catch (e) { mine.priceError = explain(e); } finally { mine.pricing = false; show(); }
 }
-/** Lee el archivo del bróker solo para saber qué valores hay. */
-const openTrades = file => busy(async () => { const { statement } = await readFile(file, savedFormats(s.model), s.model.today); if (!statement) throw new AppError('Ese archivo no es el de movimientos de un bróker.'); openForm('load-trades', { statement, name: file.name }); });
 const failed = e => ({ known: true, error: explain(e), at: Date.now() });
 /** Cambia algo del buzón y vuelve a mirar cómo queda. */
 const mailAct = (fn, message) => busy(async () => { await fn(savedMailbox(s.config)); if (message) say(message); await askMailbox(true); });
@@ -493,7 +491,7 @@ async function savePapers() {
   try { for (const x of list) { arch.progress = `Guardando ${n + 1} de ${list.length}…`; repaper(); await keepPaper(x); n++; prepare(); } } catch (e) { Object.assign(arch, { error: `${n ? `${n === 1 ? '1 guardado' : `${n} guardados`}. ` : ''}${explain(e)}`, folder: e instanceof FolderError ? e.folder : null }); }
   arch.progress = ''; memory.folder = null; if (memory.arch !== arch || !state.data) return; if (!arch.error && !states(s, arch).some(i => !i.done)) memory.arch = null; if (n && !arch.error) say(n === 1 ? '1 extracto guardado en Drive' : `${n} extractos guardados en Drive`); if (view === 'extractos') draw(!memory.arch);
 }
-const said = ({ count, filled, divided, completed }) => [count === 1 ? '1 movimiento guardado' : count > 1 && `${count} movimientos guardados`, filled === 1 ? '1 categoría puesta' : filled > 1 && `${filled} categorías puestas`, divided === 1 ? '1 pago repartido' : divided > 1 && `${divided} pagos repartidos`, completed && `${completed === 1 ? '1 ya guardado completado' : `${completed} ya guardados completados`}`].filter(Boolean).join(', ');
+const said = ({ count, filled, divided, completed, shares }) => [shares && `Guardados los títulos de ${shares === 1 ? '1 compra o venta' : `${shares} compras y ventas`}`, count === 1 ? '1 movimiento guardado' : count > 1 && `${count} movimientos guardados`, filled === 1 ? '1 categoría puesta' : filled > 1 && `${filled} categorías puestas`, divided === 1 ? '1 pago repartido' : divided > 1 && `${divided} pagos repartidos`, completed && `${completed === 1 ? '1 ya guardado completado' : `${completed} ya guardados completados`}`].filter(Boolean).join(', ');
 /** Pasa a la siguiente cuenta del archivo o, si era la última, termina. */
 function nextAccount() {
   const { imp } = memory; imp.from = imp.start.date || imp.from; if (imp.at < imp.queue.length - 1) { imp.at++; openAccount(s, imp); return draw(true); }
@@ -514,7 +512,7 @@ async function saveImport() {
     sent = imp.sent = importChanges(imp.model, imp.plan, { fileName: imp.name, profile: imp.shots ? null : profileOf(s, imp), begin: [...(imp.begin?.changes ?? []), ...(imp.set ? rememberGathered(s.model, imp.who, imp.pairs, imp.format) : [])] });
   }
   const at = periodOf(s.model.periods, imp.statement.to)?.from; await store(() => state.data.get('ImportBatches', sent.batchId) || state.data.commit(sent.changes), said(sent), true);
-  if (imp.set) { imp.saved += sent.count + sent.filled + sent.divided + sent.completed; if (imp.at < imp.queue.length - 1 || toContracts(s, imp)) return imp.step === 'contracts' ? draw(true) : nextAccount(); }
+  if (imp.set) { imp.saved += sent.shares + sent.count + sent.filled + sent.divided + sent.completed; if (imp.at < imp.queue.length - 1 || toContracts(s, imp)) return imp.step === 'contracts' ? draw(true) : nextAccount(); }
   if (pdf && !await savePdf(pdf, said(sent), imp)) return;
   Object.assign(memory, { imp: null, lastAccount: imp.accountId, filter: 'todos', query: '' }); const i = s.model.periods.findIndex(p => p.from === at); if (i >= 0 && !imp.aside) setPagerIndex(i); location.hash = !imp.aside ? 'movimientos' : imp.set ? 'cuentas' : `cuenta/${imp.accountId}`;
 }
@@ -543,7 +541,6 @@ document.addEventListener('toggle', e => { const paper = memory.arch?.items[e.ta
 document.addEventListener('change', e => {
   const t = e.target, f = t.form, { imp } = memory;
   if (t.id === 'import-file') { const file = t.files[0]; t.value = ''; return file && openFile(file); }
-  if (t.id === 'trades-file') { const file = t.files[0]; t.value = ''; return file && openTrades(file); }
   if (t.id === 'import-shots') { const files = [...t.files]; t.value = ''; return files.length && openShots(files); }
   if (t.id === 'paper-files') { const files = [...t.files]; t.value = ''; return files.length && addPapers(files); }
   if (t.dataset.paperOn) { memory.arch.items[+t.dataset.paperOn].on = t.checked; return repaper(`[data-paper-on="${t.dataset.paperOn}"]`); }

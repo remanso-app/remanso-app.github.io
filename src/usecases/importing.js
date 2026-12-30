@@ -38,7 +38,8 @@ export function countsOn(model, { row, state, target, what, before, aside }) {
 /** plan: resultado de planImport. profile: { id?, version?, name, accountId, format, settings } o null. begin: cambios para que las cuentas empiecen antes. */
 export function importChanges(model, plan, { fileName = '', profile = null, begin = [] } = {}) {
   const { account, statement } = plan, rows = plan.rows.filter(r => takes(r) && ['new', 'fill', 'note', 'divide', 'join', 'expected', 'pair'].includes(r.state)), batchId = newId(), left = new Map(), changes = [...begin];
-  if (!rows.length) throw new AppError('No hay ningún movimiento marcado para guardar.');
+  const trades = plan.investmentId ? tradeChanges(model, statement, plan.investmentId) : [];
+  if (!rows.length && !trades.length) throw new AppError('No hay ningún movimiento marcado para guardar.');
   const saved = profile && { id: newId(), ...profile, settings: JSON.stringify(profile.settings) };
   if (saved && !(saved.version && model.data.importProfiles?.some(p => p.id === saved.id && p.settings === saved.settings && p.accountId === saved.accountId))) changes.push(change('ImportProfiles', saved));
   changes.push(change('ImportBatches', { id: batchId, profileId: saved?.id ?? null, fileName: cut(fileName, 200), importedAt: model.today, accepted: rows.length, rejected: plan.rows.filter(r => r.state === 'new' && !r.on).length }));
@@ -64,10 +65,10 @@ export function importChanges(model, plan, { fileName = '', profile = null, begi
   }
   if (changes.some(c => c.table === 'Transactions' && c.record.type === 'expense' && c.record.accountId === account.id)) assertSpends(model, account.id);
   // Las operaciones con valores van aparte, también las de filas que no mueven dinero o que son de antes de empezar la cuenta.
-  if (plan.investmentId) changes.push(...tradeChanges(model, statement, plan.investmentId));
+  changes.push(...trades);
   const result = balanceAfter(model, account, changes, statement.to);
   if (statement.closing !== null && result === statement.closing) changes.push(change('BalanceChecks', { accountId: account.id, date: statement.to, balance: statement.closing }));
-  const filled = rows.filter(r => r.state === 'fill').length, divided = rows.filter(r => r.state === 'divide' && r.on).length, noted = rows.filter(r => r.state === 'note' || (r.state === 'divide' && !r.on)).length; return { changes, batchId, count: rows.length - filled - divided - noted, filled, divided, completed: noted };
+  const filled = rows.filter(r => r.state === 'fill').length, divided = rows.filter(r => r.state === 'divide' && r.on).length, noted = rows.filter(r => r.state === 'note' || (r.state === 'divide' && !r.on)).length; return { changes, batchId, count: rows.length - filled - divided - noted, filled, divided, completed: noted, shares: rows.length ? 0 : trades.length };
 }
 /** Saldo que tendría la cuenta en una fecha si se guardaran esos cambios. */
 export function balanceAfter(model, account, changes, date) {
