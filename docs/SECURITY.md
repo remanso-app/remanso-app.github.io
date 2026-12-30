@@ -61,8 +61,7 @@ Son opcionales ([cómo funcionan](MAILBOX.md)). Permiten apuntar sin iniciar ses
 ## Riesgos que quedan
 
 - **Quien pueda cambiar este repositorio puede cambiar la app** y leer los datos de quien entre. Activa la verificación en dos pasos en GitHub y no des acceso de escritura a nadie más.
-- **Origen compartido.** Las demás páginas de `depowin.github.io` comparten origen con esta. Un fallo en una de ellas podría leer la copia guardada en el dispositivo o usar la sesión abierta. Al guardar la copia (25.12.2026) solo hay otra página publicada, de la misma persona, sin código de terceros salvo el de Google. Antes de publicar otra, o de dar a alguien permiso para cambiarla, hay que mover la app a su propia dirección.
-- **Caché compartida.** Otra página de la misma dirección puede vaciar la caché del navegador. La copia no está ahí, pero sí los archivos recibidos y lo apuntado con «Anotar» que aún no ha salido.
+- **Origen propio.** La app vive sola en `remanso-app.github.io`, así que ninguna otra página puede leer la copia guardada en el dispositivo ni usar la sesión abierta. No publiques otra web en la organización `remanso-app`: compartiría origen con esta.
 - La copia de seguridad descargada no va cifrada.
 - Otra web podría enviar un archivo a la dirección de «Compartir». Solo conseguiría que la app ofrezca un formulario por revisar: no puede leer nada ni guardar sin que alguien pulse «Guardar».
 - Quien tenga el móvil desbloqueado puede anotar gastos falsos con «Anotar». No ve las cuentas, y cada movimiento dice en sus notas que se apuntó así.
