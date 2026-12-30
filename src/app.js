@@ -115,7 +115,7 @@ function draw(focus) {
     const account = s.accounts.find(a => a.id === id); const together = id === TOGETHER && s.accounts.some(a => a.status === 'active'); if (view === 'cuenta' && !account && !together) { view = 'cuentas'; history.replaceState(null, '', '#cuentas'); }
     const section = view !== 'cuenta' ? view : account?.type === 'investment' ? 'inversiones' : 'cuentas';
     main.dataset.v = view; render(main, VIEWS[view](s)); render($('#nav'), navigation(section, s)); render($('#tabs'), tabs(section, s.canEdit));
-    mount(i => PAGES[view](s, i)); settle(); watchEnd(); watchTitle(); paintChart(); if (view === 'extractos') audience(); if (view === 'configuracion') askMailbox(); if (view === 'inversiones') askPrices();
+    mount(i => PAGES[view](s, i)); settle(); watchTitle(); paintChart(); if (view === 'extractos') audience(); if (view === 'configuracion') askMailbox(); if (view === 'inversiones') askPrices();
   }
   paintAge(); still(); if (focus) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
 }
@@ -270,7 +270,7 @@ const ACTIONS = {
   'paper-remove': b => { const x = savedStatements(s.config).find(o => o.hash === b.dataset.id); return x && confirm(`¿Quitar «${x.name}»? El PDF irá a la papelera de Drive y los movimientos se quedan como están.`) && act(async () => { await drive.trash(x.file); await state.data.commit(forgetStatement(s.model, x.hash)); }, 'Extracto quitado'); },
   // Cada vez trae más: una cuenta con años de historial no obliga a tocarlo muchas veces.
   'to-top': () => { scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); $('#main').focus({ preventScroll: true }); },
-  'more-found': () => { memory.within.limit += 200; extend(); }, 'more-months': () => { memory.months += 6; extend(); },
+  'more-found': () => { memory.within.limit += 100; extend(); }, 'more-months': () => { memory.months += 4; extend(); },
   nosim: () => { memory.extra = null; keepScroll(); },
   dictate, 'drop-shared': async () => { await discard(); state.shared = []; draw(); say('Descartado'); },
   'shared-receipt': () => { const { file, batch } = form.data; memory.receipts = true; openForm('movement', { batch }); return scan(file); },
@@ -297,19 +297,18 @@ const ACTIONS = {
 async function step(fn, busy) { state.error = ''; if (busy) { state.busy = busy; draw(); } try { await fn(); state.busy = ''; draw(true); } catch (e) { state.busy = ''; if (e instanceof SessionError) state.user = null; state.error = explain(e); draw(); } if (state.data) { await receive(); collect(); } }
 /** Busca en la cuenta abierta o, si no hay ninguna, en Movimientos. Solo se redibuja la lista, para no perder el teclado. */
 function seek(change) { if (view !== 'cuenta') { Object.assign(memory, change); return repaint(); } memory.within = { ...memory.within, ...change, limit: freshWithin().limit }; refind(); }
-const refind = () => { render($('#moves'), accountMoves(s)); watchEnd(); };
+const refind = () => { render($('#moves'), accountMoves(s)); };
 /** Añade al historial lo que sigue sin tocar lo que ya se ve, para no cortar el desplazamiento ni perder el foco. */
 function extend() {
   const box = $('#moves'), next = document.createElement('div'); render(next, accountMoves(s)); const was = [...box.children], now = [...next.children], same = now.findIndex((x, i) => x.outerHTML !== was[i]?.outerHTML), from = same < 0 ? now.length : same;
-  was.slice(from).forEach(x => x.remove()); box.append(...now.slice(from)); watchEnd();
+  was.slice(from).forEach(x => x.remove()); box.append(...now.slice(from));
 }
-// Al acercarse al final del historial de una cuenta se pulsa solo su botón, que queda para quien use el teclado o vaya más deprisa que la app.
-const nearEnd = new IntersectionObserver(seen => { const x = seen.at(-1); if (x.isIntersecting && x.target.isConnected && s) ACTIONS[x.target.dataset.do](); }, { rootMargin: '0px 0px 1200px' });
+// Al llegar bajando al botón del final del historial se pulsa solo, una vez: trae unos pocos meses y no sigue hasta que se vuelve a bajar. Al abrir la cuenta no trae nada.
+let depth = 0;
+addEventListener('scroll', () => { const down = scrollY > depth, b = view === 'cuenta' && s && $('#moves [data-do^=more-]'); depth = scrollY; if (b && down && b.getBoundingClientRect().top < innerHeight) ACTIONS[b.dataset.do](); }, { passive: true });
 // Cuando el nombre de la cuenta sale de la pantalla, se queda arriba en una línea.
 const titleGone = new IntersectionObserver(seen => $('.here')?.classList.toggle('on', !seen.at(-1).isIntersecting));
 function watchTitle() { titleGone.disconnect(); if ($('.here')) titleGone.observe($('#main h1')); }
-/** Vigila el botón del final. Si lo añadido no llena la pantalla, vuelve a avisar. */
-function watchEnd() { nearEnd.disconnect(); const b = $('#moves [data-do^=more-]'); if (b) nearEnd.observe(b); }
 const keepScroll = () => { const y = scrollY; draw(); scrollTo(0, y); };
 
 /** La siguiente pregunta sobre traspasos o, si no quedan, el resumen. */
