@@ -10,6 +10,7 @@ import { follow, saveSalaryRule } from './salaries.js';
 import { movePartsTo } from './split.js';
 import { sellsAll } from '../import/shops.js';
 import { followJoin, dueUsing } from './dues.js';
+import { followPaid, paysFor } from './reserves.js';
 
 const change = (table, record) => ({ table, op: record.version ? 'update' : 'create', record: table === 'Categories' ? storedCategory(record) : record });
 
@@ -43,6 +44,7 @@ export function deleteCategory(model, id) {
   const [moves, ...rest] = usesOf(model, id), gone = (table, { id: x, version }) => ({ table, op: 'delete', record: { id: x, version } });
   if (tree.subs(id).length) throw new AppError(`«${record.name}» tiene subcategorías. Bórralas o cámbialas de sitio antes.`);
   const due = dueUsing(model, id); if (due) throw new AppError(`«${record.name}» se usa para calcular la parte del sueldo de ${due.name}. Elige otra allí antes de borrarla.`);
+  const jar = paysFor(model, id); if (jar) throw new AppError(`La reserva «${jar.name}» paga o ha pagado sola los gastos de «${record.name}», así que no se puede borrar. Puedes unirla con otra categoría.`);
   if (!parentId && [moves, ...rest].some(x => x.length)) throw new AppError(`«${record.name}» se está usando${moves.length ? ` en ${moves.length === 1 ? '1 movimiento' : `${moves.length} movimientos`}` : ' en un ingreso o gasto fijo o en una regla'}. Cámbiale el nombre o ponla dentro de otra categoría.`);
   if (moves.some(t => periodOf(model.periods, t.budgetDate)?.closed)) throw new AppError(`«${record.name}» se usa en meses ya cerrados, así que no se puede borrar. Puedes cambiarle el nombre.`);
   const [incomes, fixed, rules] = rest, to = table => x => change(table, { ...x, categoryId: parentId });
@@ -59,7 +61,7 @@ export function joinCategories(model, fromId, toId, inside = false) {
   // Si alguna de las que desaparecen se había elegido como sueldo, lo pasa a ser la que queda.
   const { picked, days } = model.salaries, pay = !inside && picked?.some(id => into.has(id)) ? saveSalaryRule(model, { days, categories: [...new Set(picked.map(id => into.get(id) ?? id))] }) : [];
   const moved = table => x => change(table, { ...x, categoryId: toId }), limits = budgets.filter(b => b.categoryId === fromId), taken = new Set(budgets.filter(b => b.categoryId === toId).map(b => b.periodId ?? ''));
-  return [...pay, ...(inside ? [] : followJoin(model, into)), ...recategorize(model, moves.filter(t => t.categoryId === fromId), toId), ...(inside ? [] : movePartsTo(model, into)), ...incomes.map(moved('IncomeRules')), ...fixed.map(moved('RecurringExpenses')), ...rules.map(moved('CategoryRules')),
+  return [...pay, ...(inside ? [] : [...followJoin(model, into), ...followPaid(model, into)]), ...recategorize(model, moves.filter(t => t.categoryId === fromId), toId), ...(inside ? [] : movePartsTo(model, into)), ...incomes.map(moved('IncomeRules')), ...fixed.map(moved('RecurringExpenses')), ...rules.map(moved('CategoryRules')),
     ...limits.map(b => taken.has(b.periodId ?? '') ? { table: 'Budgets', op: 'delete', record: { id: b.id, version: b.version } } : change('Budgets', { ...b, categoryId: toId })),
     ...subs.flatMap(x => { const twin = twinOf(x); return twin ? joinCategories(model, x.id, twin.id, true) : [change('Categories', { ...x, parentId: toId })]; }),
     { table: 'Categories', op: 'delete', record: { id: from.id, version: from.version } }];

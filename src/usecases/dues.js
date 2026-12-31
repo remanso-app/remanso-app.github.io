@@ -6,6 +6,7 @@ import { payeeKey } from '../import/classify.js';
 import { periodOf } from '../domain/periods.js';
 import { recategorize } from './categories.js';
 import { setting } from './salaries.js';
+import { keepApart } from './reserves.js';
 
 const forget = ({ data }, test) => data.configRows.filter(test).map(({ id, version }) => ({ table: 'Config', op: 'delete', record: { id, version } }));
 const value = ({ name, rate, incomes, category, from }) => JSON.stringify({ name, rate, incomes, category, from });
@@ -27,7 +28,10 @@ export function saveDue(model, record) {
   return setting(model, dueKey(record.id), text);
 }
 /** Deja de llevar el registro de una persona. Sus pagos siguen siendo gastos normales. */
-export const removeDue = (model, id) => forget(model, r => r.key === dueKey(id) || r.key.startsWith(paidKey(id, '')) || (r.key.startsWith(paymentKey('')) && r.value.split(' ')[0] === id));
+export function removeDue(model, id) {
+  const its = r => r.key === dueKey(id) || r.key.startsWith(paidKey(id, '')) || (r.key.startsWith(paymentKey('')) && r.value.split(' ')[0] === id);
+  return [...forget(model, its), ...keepApart(model, model.data.configRows.filter(r => !its(r)))];
+}
 
 /** Quién usa una categoría, para no borrarla sin avisar. */
 export const dueUsing = ({ data }, id) => readDues(data).find(x => x.category === id || x.incomes.includes(id)) ?? null;

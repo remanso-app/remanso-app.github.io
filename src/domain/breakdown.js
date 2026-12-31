@@ -1,6 +1,6 @@
 // De qué se compone cada cifra de un mes: los movimientos o los apuntes de reservas que la suman. Sigue las mismas reglas que ledger.js.
 import { categoryTree } from './categories.js';
-import { investedIn, sum } from './ledger.js';
+import { investedIn, ownParts, sum } from './ledger.js';
 import { tripBook } from './trips.js';
 
 const byDate = (a, b) => b.date.localeCompare(a.date), dayOf = t => t.bankDate || t.expectedDate || t.budgetDate;
@@ -12,7 +12,7 @@ const byDate = (a, b) => b.date.localeCompare(a.date), dayOf = t => t.bankDate |
 export function breakdown(model, index, key, id = null, online = () => false) {
   const { periods, today } = model, data = model.dataOf(index), saved = new Map(model.data.transactions.map(t => [t.id, t])), r = model.result(index), { from, to } = periods[index], date = to < today ? to : today, inside = d => d >= from && d <= to;
   const tree = categoryTree(data.categories), byId = new Map(data.transactions.map(t => [t.id, t])), real = data.transactions.filter(t => t.status === 'posted' && t.type !== 'transfer'), now = real.filter(t => inside(t.budgetDate));
-  const uses = data.reserveMovements.filter(m => m.kind === 'use' && byId.has(m.transactionId)), covered = new Map(); for (const m of uses) covered.set(m.transactionId, (covered.get(m.transactionId) || 0) + m.amount);
+  const uses = data.reserveMovements.filter(m => m.kind === 'use' && byId.has(m.transactionId)), covered = new Map(); for (const m of uses) covered.set(m.transactionId, (covered.get(m.transactionId) || 0) + m.amount); const own = ownParts(uses);
   const investments = new Set(data.accounts.filter(a => a.type === 'investment').map(a => a.id)), kept = t => t.apart || t.importBatchId || investments.has(t.accountId);
   // Se enseña el movimiento como está guardado: un traspaso con una cuenta desactivada cuenta como ajuste, pero sigue siendo un traspaso.
   const row = (t, amount) => ({ t: saved.get(t.id) ?? t, amount, date: dayOf(t) }), ofType = (type, test = () => true) => now.filter(t => t.type === type && test(t)), paid = (test = () => true) => ofType('expense', test).map(t => row(t, -t.amount)), due = test => r.due.filter(test).map(t => row(t, t.type === 'expense' ? -t.amount - t.covered : t.amount));
@@ -20,7 +20,7 @@ export function breakdown(model, index, key, id = null, online = () => false) {
   const withReserve = test => uses.filter(m => test(m) && byId.get(m.transactionId).status === 'posted' && inside(byId.get(m.transactionId).budgetDate)).map(m => ({ ...row(byId.get(m.transactionId), m.amount), m }));
   const jar = r.reserves.find(x => x.id === id), limit = r.budgets.find(x => x.categoryId === id), mine = x => tree.within(id, x.categoryId), inRoot = x => tree.root(x.categoryId) === id;
   // De un pago dividido solo cuenta la parte de esas categorías.
-  const some = (list, test, covered) => list.flatMap(t => { const own = data.sharesOf(t, covered(t)).filter(test); return own.length ? [row(t, sum(own, x => -x.amount - x.covered))] : []; }), bought = ofType('expense', online), { of: tripOf } = tripBook(data.config), away = paid(t => tripOf(t)), spentAway = sum(away, x => x.amount);
+  const some = (list, test, covered) => list.flatMap(t => { const mine = data.sharesOf(t, covered(t), covered(t) ? own.get(t.id) : []).filter(test); return mine.length ? [row(t, sum(mine, x => -x.amount - x.covered))] : []; }), bought = ofType('expense', online), { of: tripOf } = tripBook(data.config), away = paid(t => tripOf(t)), spentAway = sum(away, x => x.amount);
   const [total, rows] = {
     income: () => [r.income, ofType('income').map(t => row(t, t.amount))],
     expense: () => [r.expense, paid()],

@@ -25,6 +25,7 @@ import { toReview } from '../usecases/dues.js';
 import { dueNotes } from './dues.js';
 import { onlineRule } from '../usecases/online.js';
 import { tripBook } from '../domain/trips.js';
+import { notKey } from '../domain/automatic.js';
 import { proposeTrips } from '../usecases/trips.js';
 import { canSplit, lastSettled, likelyPairs, turnInto } from '../usecases/transfers.js';
 
@@ -43,7 +44,9 @@ export function screen({ provider, user, model, memory }) {
   const s = {
     ...memory, provider, user, model, users, get chart() { return chart(s.points(), guess); }, canEdit: provider.capabilities.canEdit, accounts: inOrder(model.accounts, data.config), conflicts: provider.conflicts(), damaged: provider.damaged, checks: provider.list('BalanceChecks'), config: data.config, configRows: provider.list('Config'), unbalanced: !current.ok,
     driveUrl: `https://docs.google.com/spreadsheets/d/${encodeURIComponent(provider.documentId)}/edit`,
-    uses: new Map(data.reserveMovements.filter(m => m.kind === 'use').map(m => [m.transactionId, m.reserveId])),
+    uses: new Map(model.counted.reserveMovements.filter(m => m.kind === 'use').concat(data.reserveMovements.filter(m => m.kind === 'use')).map(m => [m.transactionId, m.reserveId])),
+    /** Quién paga un gasto, como en el formulario: una reserva elegida a mano, 'auto' (la de su categoría) o '' (ninguna). */
+    paidFrom: t => data.reserveMovements.find(m => m.kind === 'use' && m.transactionId === t?.id)?.reserveId ?? (model.solo.size && !(notKey(t?.id) in data.config) ? 'auto' : ''),
     tree, category: id => categories.get(id),
     /** «Ocio › Restaurantes», y el nombre corto: solo «Restaurantes», salvo que haya otra igual. */
     label: id => tree.label(id), brief: id => { const c = categories.get(id); return c && same.get(c.name) > 1 ? tree.label(id) : c?.name ?? null; },

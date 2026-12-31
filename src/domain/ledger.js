@@ -11,6 +11,9 @@ const when = t => t.bankDate || t.expectedDate || t.budgetDate;
 /** Movimientos que forman lo invertido en un mes: la parte de los traspasos que está en una cuenta de inversión, sin lo comprado con la bonificación de la tarjeta. */
 export const investedIn = (t, investments) => t.status === 'posted' && t.type === 'transfer' && !t.funded && investments.has(t.accountId);
 
+/** De cada gasto, lo que una reserva pagó de una categoría concreta: Map de movimiento a [[categoría, céntimos], …]. */
+export function ownParts(uses) { const all = new Map(); for (const m of uses) if (m.own) all.set(m.transactionId, [...(all.get(m.transactionId) ?? []), ...m.own]); return all; }
+
 /** Saldo de cada cuenta en una fecha, solo con movimientos contabilizados. */
 export function balances({ accounts, transactions }, date) {
   const moved = new Map();
@@ -25,6 +28,7 @@ export function computePeriod(data, period, today) {
   const { transactions, reserves, reserveMovements } = data, { from, to } = period, isCurrent = from <= today && today <= to, date = minDate(to, today);
   const byId = new Map(transactions.map(t => [t.id, t])), uses = reserveMovements.filter(m => m.kind === 'use' && byId.has(m.transactionId));
   const useOf = new Map(); for (const m of uses) useOf.set(m.transactionId, (useOf.get(m.transactionId) || 0) + m.amount);
+  const ownOf = ownParts(uses);
 
   // Las transferencias propias no cambian el total: lo que salió de una cuenta y aún no llegó a la otra es dinero en tránsito.
   const real = transactions.filter(t => t.status === 'posted' && t.type !== 'transfer');
@@ -74,7 +78,7 @@ export function computePeriod(data, period, today) {
   // El límite de una categoría incluye el gasto de sus subcategorías. inside: además está dentro del límite de su categoría, así que no se suma otra vez.
   const tree = categoryTree(data.categories ?? []), of = cat => x => tree.within(cat, x.categoryId), sharesOf = data.sharesOf ?? sharing(data.config);
   // Un pago dividido cuenta en cada categoría por su parte.
-  const paid = now.filter(t => t.type === 'expense').flatMap(t => sharesOf(t, useOf.get(t.id) || 0)), owed = due.filter(t => t.type === 'expense').flatMap(t => sharesOf(t, t.covered));
+  const paid = now.filter(t => t.type === 'expense').flatMap(t => sharesOf(t, useOf.get(t.id) || 0, ownOf.get(t.id))), owed = due.filter(t => t.type === 'expense').flatMap(t => sharesOf(t, t.covered, ownOf.get(t.id)));
   const spentIn = cat => 0 - sum(paid.filter(of(cat)), x => x.amount + x.covered), waitIn = cat => sum(owed.filter(of(cat)), x => -x.amount - x.covered);
   const limits = new Map(); for (const b of data.budgets) if (!b.periodId) limits.set(b.categoryId, b); for (const b of data.budgets) if (b.periodId && b.periodId === period.row?.id) limits.set(b.categoryId, b);
   const budgets = [...limits.values()].map(b => { const spent = spentIn(b.categoryId), wait = waitIn(b.categoryId); return { categoryId: b.categoryId, limit: b.amount, spent, wait, left: b.amount - spent - wait, ...(limits.has(tree.parent(b.categoryId)) ? { inside: true } : {}) }; });

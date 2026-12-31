@@ -9,6 +9,7 @@ import { isOff } from '../domain/aside.js';
 import { assertActive, assertSpends } from './misplaced.js';
 import { readySplit, setParts } from './split.js';
 import { forgetTrip } from './trips.js';
+import { notKey } from '../domain/automatic.js';
 
 const change = (table, record) => ({ table, op: record.version ? 'update' : 'create', record });
 const remove = (table, { id, version }) => ({ table, op: 'delete', record: { id, version } });
@@ -26,7 +27,10 @@ export const budgetDateFor = (date, period) => date < period.from ? period.from 
 
 /** Un movimiento o, si es un traspaso, sus dos partes. */
 const sidesOf = ({ data }, t) => t.transferId ? data.transactions.filter(x => x.transferId === t.transferId) : [t];
-/** input: { id?, version?, type, amount (céntimos, positivo), refund, accountId, toAccountId, date, posted, budgetDate, description, categoryId, merchant, notes, reserveId, incomeRuleId, recurringExpenseId, expectedDate, parts: [{ key, categoryId, amount }] si se divide } */
+/** Deja de recordar que un gasto no lo paga la reserva de su categoría, o lo recuerda. */
+function setNot({ data }, id, on) { const old = data.configRows.find(r => r.key === notKey(id)); return on ? old ? [] : [change('Config', { id: newId(), key: notKey(id), value: '1' })] : old ? [remove('Config', old)] : []; }
+/** reserveId: la reserva que lo paga; 'auto', la de su categoría; '', ninguna, tampoco la de su categoría.
+ * input: { id?, version?, type, amount (céntimos, positivo), refund, accountId, toAccountId, date, posted, budgetDate, description, categoryId, merchant, notes, reserveId, incomeRuleId, recurringExpenseId, expectedDate, parts: [{ key, categoryId, amount }] si se divide } */
 export function saveMovement(model, input) {
   const { data, today } = model, old = input.id ? data.transactions.find(t => t.id === input.id) : null;
   if (!(input.amount > 0)) throw new AppError('Escribe un importe mayor que cero, por ejemplo 25,00.');
@@ -47,7 +51,8 @@ export function saveMovement(model, input) {
   const { categoryId, parts } = readySplit(input.amount, input.categoryId || null, input.type === 'expense' ? input.parts ?? [] : []);
   const tx = { ...(old ?? {}), id, ...common, type: input.type, accountId: input.accountId, amount, description: input.description, categoryId, merchant: input.merchant || null, incomeRuleId: input.incomeRuleId ?? (turned ? null : old?.incomeRuleId) ?? null, recurringExpenseId: input.recurringExpenseId ?? (turned ? null : old?.recurringExpenseId) ?? null };
   const changes = [change('Transactions', tx), ...(input.parts || input.type !== 'expense' ? setParts(model, id, parts) : [])], use = data.reserveMovements.find(m => m.kind === 'use' && m.transactionId === id);
-  const reserveId = input.type === 'expense' && !input.refund ? input.reserveId || null : null;
+  const reserveId = input.type === 'expense' && !input.refund && input.reserveId !== 'auto' ? input.reserveId || null : null;
+  if (typeof input.reserveId === 'string') changes.push(...setNot(model, id, input.type === 'expense' && !input.reserveId && model.solo.size > 0));
   if (reserveId) {
     const inside = reserveBalance(model, reserveId, id), covered = Math.min(input.amount, inside);
     if (covered <= 0) throw new AppError('Esa reserva está vacía.');
@@ -61,7 +66,7 @@ export function reserveBalance({ counted }, reserveId, exceptTransaction) { retu
 export function deleteMovement(model, id) {
   const t = model.data.transactions.find(x => x.id === id); if (!t) throw new AppError('Ese movimiento ya no existe.'); assertOpen(model, t.budgetDate);
   const group = sidesOf(model, t); group.forEach(x => assertActive(model, x.accountId));
-  return [...model.data.reserveMovements.filter(m => m.transactionId === id).map(m => remove('ReserveMovements', m)), ...group.map(x => remove('Transactions', x)), ...setParts(model, id, []), ...forgetTrip(model, id), ...notedDone(model, group.map(x => x.id))];
+  return [...model.data.reserveMovements.filter(m => m.transactionId === id).map(m => remove('ReserveMovements', m)), ...group.map(x => remove('Transactions', x)), ...setParts(model, id, []), ...forgetTrip(model, id), ...setNot(model, id, false), ...notedDone(model, group.map(x => x.id))];
 }
 /** «Esta vez no»: la ocurrencia deja de estar prevista. */
 export const skipOccurrence = o => [{ table: 'Transactions', op: 'discard', record: { accountId: o.accountId, budgetDate: o.budgetDate, expectedDate: o.expectedDate, description: o.description, amount: o.amount, type: o.type, status: 'planned', categoryId: o.categoryId, incomeRuleId: o.incomeRuleId ?? null, recurringExpenseId: o.recurringExpenseId ?? null } }];

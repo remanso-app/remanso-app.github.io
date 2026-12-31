@@ -43,7 +43,7 @@ export function tripChanges(s, f, t, old) {
 /** En un mes cerrado no se cambia un gasto, pero decir de qué viaje es no toca ninguna cifra. */
 export function onlyTrip(s, f, t) {
   if (t.type !== 'expense' || f.get('type') !== 'expense' || (f.get('trip') ?? '') === (s.trip(t)?.id ?? '')) return false; const parts = list => JSON.stringify(list.map(p => [p.categoryId, p.amount]));
-  return parseMoney(text(f, 'amount')) === Math.abs(t.amount) && f.has('refund') === t.amount > 0 && f.get('date') === day(t) && f.has('posted') === (t.status === 'posted') && f.get('accountId') === t.accountId && (f.get('categoryId') || null) === t.categoryId && !f.has('twins') && f.has('net') === s.online(t) && (f.get('reserveId') || null) === (s.uses.get(t.id) ?? null)
+  return parseMoney(text(f, 'amount')) === Math.abs(t.amount) && f.has('refund') === t.amount > 0 && f.get('date') === day(t) && f.has('posted') === (t.status === 'posted') && f.get('accountId') === t.accountId && (f.get('categoryId') || null) === t.categoryId && !f.has('twins') && f.has('net') === s.online(t) && (f.get('reserveId') ?? s.paidFrom(t)) === s.paidFrom(t)
     && text(f, 'description') === t.description && text(f, 'merchant') === (t.merchant ?? '') && text(f, 'notes') === (t.notes ?? '') && parts(readPieces(f)) === parts(s.model.data.sharesOf.partsOf(t));
 }
 /** Un viaje o una marca, en palabras, para elegir entre dos versiones. */

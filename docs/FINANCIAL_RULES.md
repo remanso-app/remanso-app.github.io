@@ -82,6 +82,14 @@ Los importes cambiados en una regla solo afectan a lo que aún no se ha anotado.
 
 Apartar dinero no es gastar: solo cambia para qué es. Un gasto pagado con su reserva cuenta como gasto del mes, pero no baja el disponible ni consume su presupuesto. Si la reserva no alcanza, el resto sale del mes.
 
+**Reservas que funcionan solas.** Cada reserva puede apartar su dinero cada mes y pagar los gastos de una categoría, con sus subcategorías. El código está en `domain/automatic.js`.
+
+- Esos apuntes no se guardan: se calculan con los movimientos, y se rehacen si un gasto cambia de importe, de mes o de categoría. Lo que se guarda es cómo funciona la reserva y desde qué mes. Cada cambio vale desde el mes en que se hace.
+- **Apartar:** una vez por mes, con el dinero del mes. Un importe fijo o lo que toque según «Parte del sueldo», sin lo que ya se hubiera pagado antes con dinero de otro mes. Lo apartado a mano ese mes antes de activarlo cuenta; lo de después es de más.
+- **Pagar:** cada gasto de la categoría, por fecha, hasta donde alcance lo que hay ese mes en la reserva. De un pago dividido, solo su parte. Una devolución vuelve a la reserva. Un gasto fijo previsto de la categoría tampoco compromete el mes.
+- Lo que la persona elige en un gasto manda: otra reserva o ninguna. Si dos reservas pagan una categoría y una subcategoría suya, vale la más concreta.
+- Al desactivarla, lo hecho ese mes queda guardado como si se hubiera hecho a mano.
+
 ## Periodos
 
 Mes natural, ciclo que empieza otro día (1 a 28) o fechas a mano. Los periodos no tienen huecos ni solapes; al cambiar de tipo, los cerrados se quedan como estaban.
@@ -114,7 +122,7 @@ Límite mensual por categoría o subcategoría, con excepciones para un periodo 
 
 ## Parte del sueldo
 
-Para un pago que es un porcentaje de lo que gana cada persona, como una cuota o un donativo. Cada persona lleva su registro: porcentaje, qué categorías de ingresos cuentan, en qué categoría están sus pagos y desde qué mes. El código está en `domain/dues.js`. Es solo un control: no cambia «Disponible hoy» ni ninguna otra cifra.
+Para un pago que es un porcentaje de lo que gana cada persona, como una cuota o un donativo. Cada persona lleva su registro: porcentaje, qué categorías de ingresos cuentan, en qué categoría están sus pagos y desde qué mes. El código está en `domain/dues.js`. Es solo un control: no cambia «Disponible hoy» ni ninguna otra cifra, salvo que una reserva aparte según él.
 
 **Le toca = porcentaje × ingresos contabilizados de sus categorías en ese mes.** Vale lo que entró en la cuenta, y el mes es el de la fecha presupuestaria: un sueldo de final de mes es del siguiente. Un ingreso solo puede contar para una persona. Si un sueldo está solo en la categoría principal y no se sabe de quién es, se avisa y no cuenta.
 

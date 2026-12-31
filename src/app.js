@@ -12,7 +12,7 @@ import { closePeriod, damagedClosures } from './usecases/closing.js';
 import { deleteMovement, skipOccurrence } from './usecases/movements.js';
 import { splitTransfer, undoSettled } from './usecases/transfers.js';
 import { bringBack } from './usecases/aside.js';
-import { contributeAll, undoReserveMovement } from './usecases/reserves.js';
+import { contributeAll, contributeAlways, undoReserveMovement } from './usecases/reserves.js';
 import { endRule, saveBudget } from './usecases/planning.js';
 import { noFirstSalary } from './usecases/first-salary.js';
 import { deleteCategory, joinCategories, removal, sameName, saveCategory } from './usecases/categories.js';
@@ -223,6 +223,7 @@ const ACTIONS = {
   reserve: b => openForm('reserve', { reserve: state.data.get('Reserves', b.dataset.id) }),
   'reserve-move': b => openForm('reserve-move', { reserve: state.data.get('Reserves', b.dataset.id) }),
   'contribute-all': () => change(() => contributeAll(s.model), 'Dinero apartado'),
+  'contribute-always': () => confirm('¿Apartar solo cada mes? Se hará con el dinero del mes, desde este. Se puede cambiar en cada reserva.') && change(() => contributeAlways(s.model), 'Se apartará solo cada mes'),
   'undo-reserve': b => change(() => undoReserveMovement(s.model, b.dataset.id), 'Apunte deshecho'),
   'use-savings': () => openForm('use-savings', {}),
   category: b => openForm('category', { category: s.category(b.dataset.id) }), icons: () => openForm('icons', {}), 'new-sub': b => openForm('category', { parentId: b.dataset.id }),
