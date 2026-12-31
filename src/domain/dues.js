@@ -81,9 +81,11 @@ export function dueBooks(model) {
     if (new Set(hits.map(x => x.b)).size > 1) { const mine = found(named(p)); hits = new Set(mine.map(x => x.b)).size === 1 ? mine : []; }
     const best = hits.sort((x, y) => x.off - y.off || x.m.period.from.localeCompare(y.m.period.from))[0]; if (best) { best.m.marked = 0; p.books = [best.b]; pour(p, best.m, p.left); }
   }
-  // Los demás cubren los meses por orden, del más antiguo al más reciente. Lo que sobra queda adelantado.
+  // Los demás cubren los meses por orden, del más antiguo al más reciente. Lo que sobra ocupa el lugar de los meses que se marcaron después de ese pago, cuando aún no estaba en la app, y si no, queda adelantado.
   for (const p of all) if (p.books.length > 1) p.books = named(p);
-  for (const p of all) if (p.books.length === 1) { for (const m of p.books[0].months) cover(p, m); p.books[0].payments.push(p); }
+  for (const p of all) if (p.books.length === 1) {
+    const { months } = p.books[0], begun = months.filter(m => m.period.from <= p.t.bankDate); if (!p.from) { for (const m of begun) cover(p, m); for (const m of begun.toReversed()) if (p.left > 0 && m.marked && m.markedOn >= p.t.bankDate) { const n = Math.min(m.marked, p.left); m.marked -= n; pour(p, m, n); } }
+    for (const m of months) cover(p, m); p.books[0].payments.push(p); }
   for (const b of list) {
     for (const m of b.months) { const lacks = need(m); m.done = lacks <= ROUND; m.missing = m.done ? 0 : lacks; }
     b.missing = sum(b.months, m => m.missing); b.ahead = sum(b.payments, p => p.left);

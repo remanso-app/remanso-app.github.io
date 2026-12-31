@@ -58,6 +58,8 @@ export function markPaid(model, id, months) {
   const book = dueBooks(model).list.find(b => b.id === id), list = book?.months.filter(m => months.includes(m.period.from) && m.missing) ?? []; if (!list.length) throw new AppError('Marca al menos un mes.');
   return list.flatMap(m => setting(model, paidKey(id, m.period.from), `${m.marked + m.missing} ${model.today}`));
 }
+/** De los meses marcados sin movimiento, deja solo los que se dicen. */
+export const keepMarks = (model, id, shown, kept) => shown.filter(from => !kept.includes(from)).flatMap(from => unmarkPaid(model, id, from));
 export const unmarkPaid = (model, id, from) => forget(model, r => r.key === paidKey(id, from));
 
 /**

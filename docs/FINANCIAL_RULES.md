@@ -134,7 +134,7 @@ Para un pago que es un porcentaje de lo que gana cada persona, como una cuota o 
 
 - Si varias personas usan la misma categoría de pagos, decide el importe y después el nombre de la persona en el texto. Si sigue la duda, el pago no cuenta hasta que se diga de quién es.
 - Un gasto sin categoría, o solo con la principal, se propone si coincide con lo que falta de un mes o si es de quien ya ha cobrado otros pagos. Al aceptarlo recibe la categoría, salvo en un mes cerrado, que no se toca.
-- «Marcar como pagado» no crea ningún movimiento. Si después aparece un pago de ese importe, ocupa el lugar de la marca y no se cuenta dos veces.
+- «Marcar como pagado» no crea ningún movimiento. Si después aparece un pago de ese importe, ocupa el lugar de la marca y no se cuenta dos veces. Tampoco un pago de varios meses juntos: si es anterior al día en que se marcaron, lo que sobra tras cubrir lo que faltaba ocupa el lugar de las marcas, de la más reciente a la más antigua, antes de quedar adelantado.
 - De un pago dividido entre varias categorías cuenta solo la parte de la categoría de pagos. Si dos personas usan categorías distintas, cada una se queda con la suya.
 - Una devolución del banco anula su pago.
 

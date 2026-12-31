@@ -2,7 +2,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { MemoryProvider } from '../src/data/memory.js'; import { newId } from '../src/data/schema.js'; import { buildModel, readData } from '../src/domain/model.js'; import { inYear, NOT_ONE, dueBooks } from '../src/domain/dues.js';
 import { deleteMovement, saveMovement } from '../src/usecases/movements.js'; import { closePeriod } from '../src/usecases/closing.js'; import { savePeriodType } from '../src/usecases/planning.js'; import { deleteCategory, joinCategories, saveCategory } from '../src/usecases/categories.js';
-import { assignPayment, formatRate, markPaid, parseRate, pinNew, removeDue, saveDue, toReview, unmarkPaid } from '../src/usecases/dues.js';
+import { assignPayment, formatRate, keepMarks, markPaid, parseRate, pinNew, removeDue, saveDue, toReview, unmarkPaid } from '../src/usecases/dues.js';
 
 const eur = c => Math.round(c * 100);
 /** Dos personas con su sueldo en su propia subcategoría y una categoría común para los pagos. */
@@ -110,4 +110,13 @@ test('pase lo que pase, cada céntimo pagado está en un mes, adelantado, sin as
     const seen = new Set([...all, ...ask].map(p => p.t.id)), gone = h.p.getTransactions().filter(t => counted.has(t.id) && !seen.has(t.id)).reduce((n, t) => n - t.amount, 0), refunds = h.p.getTransactions().filter(t => t.type === 'expense' && t.amount > 0).reduce((n, t) => n + t.amount, 0);
     assert.equal(used + left + back + gone, paid); assert.ok(back >= 0 && back + gone <= refunds, 'solo desaparece de las listas lo que se devolvió'); for (const b of list) { assert.equal(b.ahead > 0 && b.missing > 0, false, 'no puede faltar y sobrar a la vez'); for (const m of b.months) assert.ok(m.missing >= 0 && m.marked >= 0 && m.paid + m.marked <= m.due + 99, 'ningún mes recibe de más'); }
   }
+});
+test('un pago de varios meses que llega después de marcarlos no se cuenta dos veces', async () => {
+  const h = await family('2027-06-28'); for (const d of ['2026-12-29', '2027-01-28', '2027-02-26', '2027-03-30', '2027-04-29', '2027-05-28', '2027-06-27']) await h.pay('Alba', 2000, d); await h.share('Alba'); const { id } = h.book('Alba'), all = h.book('Alba').months.map(m => m.period.from);
+  await h.do(markPaid(h.model, id, all.slice(0, 6))); assert.equal(h.book('Alba').missing, eur(160), 'falta julio'); await h.paid('Entidad Ejemplo', 500, '2027-06-17'); const b = h.book('Alba');
+  assert.deepEqual([b.missing, b.ahead], [eur(160), 0]); assert.deepEqual(b.months.map(m => [m.paid / 100, m.marked / 100]), [[0, 160], [0, 160], [20, 140], [160, 0], [160, 0], [160, 0], [0, 0]]);
+  await h.do(keepMarks(h.model, id, all.slice(0, 3), [all[0]])); assert.equal(h.book('Alba').missing, eur(160), 'el pago cubre antes los que ya no están marcados');
+});
+test('un pago adelantado posterior a las marcas sigue siendo adelantado', async () => {
+  const h = await family(); for (const d of ['2027-04-29', '2027-05-28']) await h.pay('Alba', 2000, d); await h.share('Alba'); const { id } = h.book('Alba'); await h.do(markPaid(h.model, id, ['2027-05-01', '2027-06-01'])); await h.do(h.p.list('Config').filter(c => c.key.startsWith('cuota-fuera:')).map(c => ({ table: 'Config', op: 'update', record: { ...c, value: `${eur(160)} 2027-06-02` } }))); await h.paid('Entidad Ejemplo', 300, '2027-06-15'); assert.equal(h.book('Alba').ahead, eur(300));
 });

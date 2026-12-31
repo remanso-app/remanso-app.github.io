@@ -8,7 +8,7 @@ import { formatMoney } from '../domain/money.js';
 import { addMonths, formatDate, shortDate } from '../domain/dates.js';
 import { periodOf } from '../domain/periods.js';
 import { inYear, NOT_ONE } from '../domain/dues.js';
-import { assignPayment, formatRate, markPaid, parseRate, saveDue, tryDue } from '../usecases/dues.js';
+import { assignPayment, formatRate, keepMarks, markPaid, parseRate, saveDue, tryDue } from '../usecases/dues.js';
 import { AppError } from '../data/errors.js';
 import { newId } from '../data/schema.js';
 
@@ -37,7 +37,7 @@ function person(s, b) {
     ${!b.months.length && html`<p class="empty">Todavía no hay ningún sueldo en ${b.incomes.length === 1 ? 'esa categoría' : 'esas categorías'} desde entonces.</p>`}
     ${owed.length > 0 && html`<h3>Por pagar</h3>${rows(owed)}${s.canEdit && owed.length > 1 && html`<p>${button('Marcar varios como pagados', 'due-done', { id: b.id })}</p>`}`}
     ${b.ahead > 0 && html`<p class="note-line">Hay ${formatMoney(b.ahead)} pagados por adelantado. Se descontarán del próximo mes.</p>`}
-    ${paid.length > 0 && html`<h3>Pagados</h3>${rows(paid.slice(0, SHOWN))}${paid.length > SHOWN && html`<details data-fold="paid-${b.id}" ${s.folds.has(`paid-${b.id}`) ? 'open' : ''}><summary>${count(paid.length - SHOWN, 'mes anterior', 'meses anteriores')}</summary>${rows(paid.slice(SHOWN))}</details>`}`}
+    ${paid.length > 0 && html`<h3>Pagados</h3>${s.canEdit && b.months.filter(m => m.marked).length > 1 && html`<p>${button('Repasar los marcados a mano', 'due-marks', { id: b.id })}</p>`}${rows(paid.slice(0, SHOWN))}${paid.length > SHOWN && html`<details data-fold="paid-${b.id}" ${s.folds.has(`paid-${b.id}`) ? 'open' : ''}><summary>${count(paid.length - SHOWN, 'mes anterior', 'meses anteriores')}</summary>${rows(paid.slice(SHOWN))}</details>`}`}
     ${b.payments.length > 0 && html`<details data-fold="pays-${b.id}" ${s.folds.has(`pays-${b.id}`) ? 'open' : ''}><summary>Sus pagos (${b.payments.length})</summary><ul class="rows">${b.payments.slice().reverse().map(p => paymentRow(s, p))}</ul></details>`}</section>`;
 }
 export function duesView(s) {
@@ -113,6 +113,12 @@ export const DUE_FORMS = {
     },
     draft: s => ({ ids: s.toAssign.payments.slice(0, MANY).map(x => x.t.id) }),
     save(s, f, { ids }) { const told = ids.filter(id => f.get(`who-${id}`)); if (!told.length) throw new AppError('Elige de quién es al menos uno.'); return { changes: told.flatMap(id => assignPayment(s.model, s.model.data.transactions.find(t => t.id === id), f.get(`who-${id}`))), message: count(told.length, 'pago asignado', 'pagos asignados') }; }
+  },
+  /** Quitar de una vez las marcas de meses que no se han pagado. */
+  'due-marks': {
+    open(s, { id }) { const b = find(s, id), list = b?.months.filter(m => m.marked).reverse() ?? []; if (!list.length) return gone(); return form(`Marcados de ${b.name}`, html`<p>Estos meses se marcaron a mano, sin un pago en la app. Quita la marca de los que no estén pagados y volverán a «Por pagar». Ningún movimiento ni saldo cambia.</p><ul class="rows">${list.map(m => html`<li class="imp"><label class="check"><input type="checkbox" name="month" value="${m.period.from}" checked><span class="what">${ACCRUAL(m)}</span></label>${money(m.marked)}</li>`)}</ul>`); },
+    draft: (s, { id }) => ({ id, shown: find(s, id)?.months.filter(m => m.marked).map(m => m.period.from) ?? [] }),
+    save(s, f, { id, shown }) { const changes = keepMarks(s.model, id, shown, f.getAll('month')); return { changes, message: changes.length ? count(changes.length, 'mes vuelve a estar por pagar', 'meses vuelven a estar por pagar') : 'Sin cambios' }; }
   },
   /** Para poner al día lo que ya se llevaba fuera de la app. */
   'due-done': {
