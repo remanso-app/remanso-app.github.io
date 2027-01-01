@@ -35,7 +35,7 @@ import { assign } from './usecases/sorting.js';
 import { newId } from './data/schema.js';
 import { VIEWS, gate, link, navigation, reauth, tabs } from './ui/views.js';
 import { screen } from './ui/screen.js';
-import { monthIn, DUE_FORMS, dueTitle } from './ui/dues.js';
+import { monthIn, DUE_FORMS, dueWord } from './ui/dues.js';
 import { nextQuestion, OWN_FORMS, ownStart } from './ui/own.js';
 import { openRange, tapDay, turnMonth } from './ui/range.js';
 import { chosenContracts, toContracts } from './ui/contracts.js';
@@ -43,7 +43,7 @@ import { HOLDING_FORMS } from './ui/holdings.js';
 import { saveContracts } from './usecases/contracts.js';
 import { fitTrip, fitWho, TRIP_FORMS } from './ui/trips.js';
 import { removeTrip } from './usecases/trips.js';
-import { markPaid, pinNew, removeDue, unmarkPaid } from './usecases/dues.js';
+import { markPaid, pinNew, removeDue, unmarkPaid, untellPayment } from './usecases/dues.js';
 import { settle } from './ui/swipe.js';
 import { shift } from './ui/reorder.js';
 import { onPull } from './ui/pull.js';
@@ -83,7 +83,7 @@ Object.assign(FORMS, DUE_FORMS, HOLDING_FORMS, MAILBOX_FORMS, OWN_FORMS, TRIP_FO
 const call = googleApi({ getToken: auth.getToken, dropToken: auth.signOut });
 const drive = new DriveFiles(call);
 const state = { ready: false, busy: '', error: '', user: null, data: null, invited: null, loadedAt: 0, shared: [] };
-const fresh = () => ({ open: '', filter: 'todos', query: '', extra: null, report: null, lastAccount: null, accountId: '', months: 4, within: freshWithin(), tampered: [], imp: null, busyFile: '', fileError: '', unread: null, arch: null, folder: null, sort: freshSorting(), folds: new Set(), queue: [], arrived: 0, stuck: [], mail: null, own: new Map(), square: null, pricing: false, priceError: '', pricedAt: 0 });
+const fresh = () => ({ open: '', filter: 'todos', query: '', extra: null, report: null, lastAccount: null, due: null, accountId: '', months: 4, within: freshWithin(), tampered: [], imp: null, busyFile: '', fileError: '', unread: null, arch: null, folder: null, sort: freshSorting(), folds: new Set(), queue: [], arrived: 0, stuck: [], mail: null, own: new Map(), square: null, pricing: false, priceError: '', pricedAt: 0 });
 let toastTimer, view = 'inicio', s = null, memory = fresh(), form = null, stale = false, checked = null, voice = null, gathering = false, later = false; const box = globalThis.NoteBox, who = newId();
 
 const say = t => { $('#toast').textContent = t; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 5000); };
@@ -244,13 +244,14 @@ const ACTIONS = {
   'range-open': b => openRange(b), 'range-day': b => { tapDay(b); settled(); }, 'range-month': b => turnMonth(b),
   trip: b => openForm('trip', { id: b.dataset.id }), 'trip-moves': b => openForm('trip-moves', { id: b.dataset.id }), 'trip-review': b => openForm('trip-review', { id: b.dataset.id }),
   'trip-remove': b => confirm('¿Borrar este viaje? Sus gastos se quedan en su mes, sin la marca.') && change(() => removeTrip(s.model, b.dataset.id), 'Viaje borrado'),
-  // Parte del sueldo. En los botones de un mes, id lleva la persona y el primer día del mes.
-  due: b => openForm('due', { id: b.dataset.id ?? null }), 'due-month': b => { const [id, from] = b.dataset.id.split(' '); openForm('due-month', { id, from }); }, 'due-payment': b => openForm('due-payment', { tx: b.dataset.id }), 'due-review': () => openForm('due-review', {}), 'due-marks': b => openForm('due-marks', { id: b.dataset.id }), 'due-done': b => openForm('due-done', { id: b.dataset.id }),
+  // Donaciones. En los botones de un mes, id lleva la persona y el primer día del mes; en los de un pago, el pago y, si se abre desde un mes, también ese mes.
+  due: b => openForm('due', { id: b.dataset.id ?? null }), 'due-who': b => { memory.due = b.dataset.id; keepScroll(); }, 'due-start': () => openForm('due-start', {}), 'due-month': b => { const [id, from] = b.dataset.id.split(' '); openForm('due-month', { id, from }); }, 'due-payment': b => { const [tx, who, from] = b.dataset.id.split(' '); openForm('due-payment', { tx, who, from }); },
   'due-pay': b => {
-    if (!s.accounts.some(a => a.status === 'active')) return say('Añade primero una cuenta.'); const [id, from] = b.dataset.id.split(' '), { missing, period } = monthIn(s, id, from), { name, category, payments } = s.dues.list.find(x => x.id === id), last = payments.at(-1)?.t.accountId;
-    openForm('movement', { due: { id, from } }); const f = $('#form'); f.elements.amount.value = moneyInput(missing); f.elements.description.value = `${dueTitle(s)}, ${name}, ${period.name.toLowerCase()}`; form.chosen = true; setCategory(s, f, category); fit(); if ([...f.elements.accountId.options].some(o => o.value === last)) f.elements.accountId.value = last;
+    if (!s.accounts.some(a => a.status === 'active')) return say('Añade primero una cuenta.'); const [id, from] = b.dataset.id.split(' '), { missing, period } = monthIn(s, id, from), who = s.dues.list.find(x => x.id === id), last = s.dues.payments.find(p => p.who === id)?.t.accountId;
+    openForm('movement', { due: { id, from } }); const f = $('#form'); f.elements.amount.value = moneyInput(missing); f.elements.description.value = `${dueWord(s, who)}, ${who.name}, ${period.name.toLowerCase()}`; form.chosen = true; setCategory(s, f, who.category); fit(); if ([...f.elements.accountId.options].some(o => o.value === last)) f.elements.accountId.value = last;
   },
-  'due-paid': b => { const [id, from] = b.dataset.id.split(' '); return change(() => markPaid(s.model, id, [from]), 'Marcado como pagado'); }, 'due-unpaid': b => { const [id, from] = b.dataset.id.split(' '); return change(() => unmarkPaid(s.model, id, from), 'Marca quitada'); },
+  'due-paid': b => { const [id, from] = b.dataset.id.split(' '); return change(() => markPaid(s.model, id, from), 'Marcado como pagado'); }, 'due-unpaid': b => { const [id, from] = b.dataset.id.split(' '); return change(() => unmarkPaid(s.model, id, from), 'Marca quitada'); },
+  'due-untell': b => change(() => untellPayment(s.model, b.dataset.id), 'El pago vuelve a estar sin decir'),
   'due-remove': b => confirm('¿Quitar este registro? Sus pagos seguirán entre los gastos.') && change(() => removeDue(s.model, b.dataset.id), 'Registro quitado'),
   'period-type': () => openForm('period-type', {}), period: b => openForm('period', { period: state.data.get('FinancialPeriods', b.dataset.id) }), 'delete-period': b => erase('FinancialPeriods', b.dataset.id, 'Periodo borrado'),
   // Cerrar un mes parte de cifras al día.

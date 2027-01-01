@@ -69,7 +69,7 @@ Una cuenta que ya no se usa se pone aparte: se ve lo que contiene, pero no cuent
 - **Su historial** sí se puede importar, para conservar lo de cuentas antiguas (ver `IMPORT.md`). No cambia ninguna cifra, no añade meses a los resúmenes y se puede deshacer.
 - **No se puede usar** para nada más: no se ofrece al anotar, dictar ni pasar dinero, y los casos de uso rechazan altas, cambios y borrados en ella. Sus movimientos no salen en las listas de cada mes ni en lo que falta por revisar.
 - **Una excepción:** si un gasto de una cuenta activa era en realidad dinero que pasó a la desactivada, se pueden unir. Los saldos no cambian y deja de contar como gasto.
-- **Parte del sueldo** sí sigue leyendo lo cobrado y pagado en ella. Es un control de lo que tocaba y se pagó; si faltara, se daría por no cobrado y sus pagos pasarían a otros meses.
+- **Donaciones** sí sigue leyendo lo cobrado y pagado en ella. Es un control de lo que tocaba y se pagó; si faltara, se daría por no cobrado y sus pagos desaparecerían.
 - Antes de desactivarla, la app enseña cómo quedarán el dinero total, el ahorro y «Disponible hoy».
 
 ## Lo que se repite
@@ -85,8 +85,9 @@ Apartar dinero no es gastar: solo cambia para qué es. Un gasto pagado con su re
 **Reservas que funcionan solas.** Cada reserva puede apartar su dinero cada mes y pagar los gastos de una categoría, con sus subcategorías. El código está en `domain/automatic.js`.
 
 - Esos apuntes no se guardan: se calculan con los movimientos, y se rehacen si un gasto cambia de importe, de mes o de categoría. Lo que se guarda es cómo funciona la reserva y desde qué mes. Cada cambio vale desde el mes en que se hace.
-- **Apartar:** una vez por mes, con el dinero del mes. Un importe fijo o lo que toque según «Parte del sueldo», sin lo que ya se hubiera pagado antes con dinero de otro mes. Lo apartado a mano ese mes antes de activarlo cuenta; lo de después es de más.
+- **Apartar:** una vez por mes, con el dinero del mes. Un importe fijo o lo que toque según «Donaciones», sin lo que ya se hubiera pagado antes con dinero de otro mes. Lo apartado a mano ese mes antes de activarlo cuenta; lo de después es de más.
 - **Pagar:** cada gasto de la categoría, por fecha, hasta donde alcance lo que hay ese mes en la reserva. De un pago dividido, solo su parte. Una devolución vuelve a la reserva. Un gasto fijo previsto de la categoría tampoco compromete el mes.
+- **Si aparta según «Donaciones»,** solo paga la parte que se ha dicho que cubre meses, esté en la categoría que esté. Hasta entonces el pago sale del mes, y las ofrendas siempre.
 - Lo que la persona elige en un gasto manda: otra reserva o ninguna. Si dos reservas pagan una categoría y una subcategoría suya, vale la más concreta.
 - Al desactivarla, lo hecho ese mes queda guardado como si se hubiera hecho a mano.
 
@@ -120,23 +121,21 @@ Límite mensual por categoría o subcategoría, con excepciones para un periodo 
 
 **Cargar una lista.** Se pueden pegar categorías, con o sin importes, escritas como texto o copiadas de una hoja de cálculo. Cada bloque separado por una línea en blanco es una categoría y sus líneas, subcategorías. Antes de guardar se revisa todo: a qué categoría va cada bloque, el importe de cada línea y si es un límite, una reserva (lo que se paga una vez al año), solo una categoría o nada. Las inversiones se proponen fuera porque no son un gasto. Los bloques de ingresos solo crean categorías: su importe necesita día de cobro y va en los ingresos fijos. El límite de cada categoría es la suma de los límites de dentro, también los que ya había; si el total escrito era mayor, se añade la diferencia. Repetir la misma lista no duplica nada, y un importe que ya está en la app se conserva salvo que se elija el de la lista.
 
-## Parte del sueldo
+## Donaciones
 
 Para un pago que es un porcentaje de lo que gana cada persona, como una cuota o un donativo. Cada persona lleva su registro: porcentaje, qué categorías de ingresos cuentan, en qué categoría están sus pagos y desde qué mes. El código está en `domain/dues.js`. Es solo un control: no cambia «Disponible hoy» ni ninguna otra cifra, salvo que una reserva aparte según él.
 
 **Le toca = porcentaje × ingresos contabilizados de sus categorías en ese mes.** Vale lo que entró en la cuenta, y el mes es el de la fecha presupuestaria: un sueldo de final de mes es del siguiente. Un ingreso solo puede contar para una persona. Si un sueldo está solo en la categoría principal y no se sabe de quién es, se avisa y no cuenta.
 
-**Los pagos se leen de los movimientos,** sin marcarlos aparte. Son los gastos de la categoría de pagos desde el primer sueldo que cuenta. Cada uno se reparte así, por este orden:
+**Nada cuenta como pagado hasta que alguien lo dice.** La app no reconoce pagos por su importe.
 
-1. Lo que la persona haya dicho: de quién es, de qué mes, o que no cuenta.
-2. El mes cuyo importe coincide. Menos de 1 € de diferencia es un redondeo y el mes queda pagado.
-3. Los meses que faltan, del más antiguo al más reciente. Lo que sobra queda adelantado para el siguiente.
-
-- Si varias personas usan la misma categoría de pagos, decide el importe y después el nombre de la persona en el texto. Si sigue la duda, el pago no cuenta hasta que se diga de quién es.
-- Un gasto sin categoría, o solo con la principal, se propone si coincide con lo que falta de un mes o si es de quien ya ha cobrado otros pagos. Al aceptarlo recibe la categoría, salvo en un mes cerrado, que no se toca.
-- «Marcar como pagado» no crea ningún movimiento. Si después aparece un pago de ese importe, ocupa el lugar de la marca y no se cuenta dos veces. Tampoco un pago de varios meses juntos: si es anterior al día en que se marcaron, lo que sobra tras cubrir lo que faltaba ocupa el lugar de las marcas, de la más reciente a la más antigua, antes de quedar adelantado.
-- De un pago dividido entre varias categorías cuenta solo la parte de la categoría de pagos. Si dos personas usan categorías distintas, cada una se queda con la suya.
-- Una devolución del banco anula su pago.
+- Se enseñan los gastos de la categoría principal de los pagos, con sus subcategorías, desde el mes de inicio. En cada uno se dice de quién es y qué meses incluye. El pago cubre esos meses del más antiguo al más reciente y **lo que sobra son ofrendas y otros**.
+- Lo dicho se guarda con su importe por mes, así que no cambia si después cambia el sueldo: el mes enseña lo que falte. Menos de 1 € de diferencia es un redondeo y el mes queda pagado.
+- Si el pago baja de importe, cubre hasta donde llegue. Si se borra o deja de ser un gasto, el mes vuelve a faltar. Una devolución se ve en la lista, pero no cambia nada sola: hay que quitar lo dicho del pago devuelto.
+- De quién es un pago se propone por el nombre en el texto, por los pagos ya dichos de esa cuenta o por la cuenta donde cobra cada persona. Es solo una propuesta: no lo da por pagado.
+- «Marcar como pagado» es para un pago que no está en la app. No crea ningún movimiento.
+- De un pago dividido cuenta solo la parte de esas categorías.
+- **Mes de inicio:** lo anterior queda cerrado y no se reclama. Un registro guardado antes de estas reglas no enseña nada pendiente hasta que se elige, y entonces sus marcas antiguas dejan de contar.
 
 ## Cierres
 

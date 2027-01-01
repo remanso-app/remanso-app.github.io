@@ -21,7 +21,7 @@ import { portfolio } from '../domain/holdings.js';
 import { drifts } from '../usecases/origin.js';
 import { misplaced } from '../usecases/misplaced.js';
 import { dueBooks } from '../domain/dues.js';
-import { toReview } from '../usecases/dues.js';
+import { strayIncomes } from '../usecases/dues.js';
 import { dueNotes } from './dues.js';
 import { onlineRule } from '../usecases/online.js';
 import { tripBook } from '../domain/trips.js';
@@ -87,8 +87,8 @@ export function screen({ provider, user, model, memory }) {
     reinvested: isReinvested,
     /** Los viajes, el de cada gasto y los gastos que parecen de alguno. */
     get trips() { return trips ??= tripBook(data.config); }, trip: t => s.trips.of(t), get tripIdeas() { return ideas ??= proposeTrips(model); },
-    /** La parte del sueldo de cada persona, lo que hay que asignar y lo que conviene recordar. */
-    get dues() { return books ??= dueBooks(model); }, get toAssign() { return review ??= toReview(model, s.dues); }, get dueNotes() { return dueNotes(s); },
+    /** Donaciones: lo que debe cada persona, la que se está viendo, los sueldos sin persona y lo que se recuerda en Inicio. */
+    get dues() { return books ??= dueBooks(model); }, get strayIncomes() { return review ??= strayIncomes(model, s.dues); }, dueWho: memory.due, get dueNotes() { return dueNotes(s); },
     /** Lo que se registró solo y nadie ha repasado. */
     get noted() { return noted ??= unreviewed(model); },
     /** Mes para el que cuenta una fecha: «enero 2027». */

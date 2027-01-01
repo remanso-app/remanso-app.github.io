@@ -1,8 +1,8 @@
 // La parte de los ingresos que paga cada persona: cuánto toca, qué está pagado y qué falta. Personas, empresas e importes inventados.
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { MemoryProvider } from '../src/data/memory.js'; import { newId } from '../src/data/schema.js'; import { buildModel, readData } from '../src/domain/model.js'; import { inYear, NOT_ONE, dueBooks } from '../src/domain/dues.js';
+import { MemoryProvider } from '../src/data/memory.js'; import { newId } from '../src/data/schema.js'; import { buildModel, readData } from '../src/domain/model.js'; import { dueBooks } from '../src/domain/dues.js';
 import { deleteMovement, saveMovement } from '../src/usecases/movements.js'; import { closePeriod } from '../src/usecases/closing.js'; import { savePeriodType } from '../src/usecases/planning.js'; import { deleteCategory, joinCategories, saveCategory } from '../src/usecases/categories.js';
-import { assignPayment, formatRate, keepMarks, markPaid, parseRate, pinNew, removeDue, saveDue, toReview, unmarkPaid } from '../src/usecases/dues.js';
+import { formatRate, markPaid, parseRate, pinNew, removeDue, saveDue, startDues, strayIncomes, tellPayment, unmarkPaid, untellPayment } from '../src/usecases/dues.js';
 
 const eur = c => Math.round(c * 100);
 /** Dos personas con su sueldo en su propia subcategoría y una categoría común para los pagos. */
@@ -15,7 +15,8 @@ async function family(today = '2027-06-20') {
   h.account = account; const add = (type, description, amount, date, category, more = {}) => h.do(saveMovement(h.model, { type, amount: eur(amount), accountId: account(more.account ?? 'Común'), date, budgetDate: type === 'income' ? h.model.salaries.dateFor({ type, categoryId: category && h.cat(category), description }, date) : date, posted: true, description, categoryId: category && h.cat(category), ...more, account: undefined }));
   h.pay = (who, amount, date) => add('income', `Empresa de ${who}`, amount, date, `Sueldo ${who}`); h.income = (...a) => add('income', ...a); h.paid = (description, amount, date, category = 'Cuota mensual', more) => add('expense', description, amount, date, category, more);
   h.share = (name, more = {}) => h.do(saveDue(h.model, { id: more.id ?? newId(), name, rate: 800, incomes: [h.cat(`Sueldo ${name}`)], category: h.cat('Cuota mensual'), from: '2027-01-01', ...more }));
-  h.book = name => dueBooks(h.model).list.find(b => b.name === name); h.months = name => h.book(name).months.map(m => [m.period.name, m.due / 100, (m.paid + m.marked) / 100, m.missing / 100]); h.review = () => toReview(h.model, dueBooks(h.model));
+  h.book = name => dueBooks(h.model).list.find(b => b.name === name); h.months = name => h.book(name).months.map(m => [m.period.name, m.due / 100, (m.paid + m.marked) / 100, m.missing / 100]); h.stray = () => strayIncomes(h.model, dueBooks(h.model)).map(t => t.description);
+  h.pays = () => dueBooks(h.model).payments; h.pay1 = d => h.pays().find(x => x.t.description === d); h.tell = (d, who, ...months) => h.do(tellPayment(h.model, h.one(d).id, h.book(who).id, months));
   return h;
 }
 
@@ -24,99 +25,84 @@ test('toca un porcentaje de los sueldos de cada mes, y el de final de mes es del
   assert.deepEqual(h.months('Alba'), [['Enero', 160, 0, 160], ['Febrero', 195.65, 0, 195.65]], 'ni ayudas ni el sueldo de la otra persona'); assert.deepEqual(h.months('Bruno'), [['Marzo', 120, 0, 120]]); assert.equal(h.book('Alba').missing, eur(355.65));
   await h.pay('Alba', 1000, '2027-06-20'); assert.deepEqual(h.months('Alba').at(-1), ['Julio', 80, 0, 80], 'el que ya ha entrado para el mes que viene se ve desde ahora');
 });
-test('los pagos se reconocen solos por su importe, aunque lleguen tarde o falte un mes de en medio', async () => {
-  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.pay('Alba', 2100, '2027-01-28'); await h.pay('Alba', 2210, '2027-02-26'); await h.pay('Alba', 2300, '2027-03-30'); await h.share('Alba');
-  await h.paid('Entidad Ejemplo', 168, '2027-02-20'); await h.paid('Entidad Ejemplo', 177, '2027-05-30'); await h.paid('Otra cosa', 20, '2027-05-30', 'Otras cuotas'); await h.paid('Entidad Ejemplo', 160, '2026-12-15');
-  assert.deepEqual(h.months('Alba'), [['Enero', 160, 0, 160], ['Febrero', 168, 168, 0], ['Marzo', 176.8, 177, 0], ['Abril', 184, 0, 184]], 'redondear al euro no deja restos, y lo pagado antes del primer sueldo no cuenta');
+test('nada sale como pagado hasta que se dice, y lo que no es de un mes son ofrendas', async () => {
+  const h = await family(); for (const d of ['2026-12-29', '2027-01-28', '2027-02-26']) await h.pay('Alba', 2000, d); await h.share('Alba'); await h.paid('Entidad Ejemplo', 400, '2027-03-17'); await h.paid('Colecta', 20, '2027-01-03', 'Otras cuotas'); await h.paid('Quiosco', 5, '2027-01-03', 'Ocio');
+  assert.equal(h.book('Alba').missing, eur(480)); assert.deepEqual(h.pays().map(p => [p.t.description, p.told, p.aim, p.rest / 100]), [['Entidad Ejemplo', false, true, 400], ['Colecta', false, false, 20]], 'salen todos los de la categoría, también los que no son de la cuota');
+  await h.tell('Entidad Ejemplo', 'Alba', '2027-01-01', '2027-02-01'); assert.deepEqual(h.months('Alba').map(m => m[3]), [0, 0, 160]); let p = h.pay1('Entidad Ejemplo'); assert.deepEqual([p.due, p.rest, p.parts.map(x => x.month.period.name)], [eur(320), eur(80), ['Enero', 'Febrero']]);
+  await h.tell('Entidad Ejemplo', 'Alba', '2027-03-01'); assert.deepEqual(h.months('Alba').map(m => m[3]), [160, 160, 0], 'se puede corregir'); await h.tell('Entidad Ejemplo', 'Alba'); p = h.pay1('Entidad Ejemplo'); assert.deepEqual([p.told, p.due, p.rest, h.book('Alba').missing], [true, 0, eur(400), eur(480)], 'todo ofrendas');
+  await h.do(untellPayment(h.model, p.t.id)); assert.equal(h.pay1('Entidad Ejemplo').told, false);
 });
-test('un pago que junta varios meses los cubre por orden y lo que sobra queda adelantado', async () => {
-  const h = await family(); for (const d of ['2026-12-29', '2027-01-28', '2027-02-26']) await h.pay('Alba', 2000, d); await h.share('Alba'); await h.paid('Entidad Ejemplo', 400, '2027-05-03');
-  assert.deepEqual(h.months('Alba').map(m => m[3]), [0, 0, 80]); const [p] = h.book('Alba').payments; assert.deepEqual(p.to.map(x => [x.month.period.name, x.amount / 100]), [['Enero', 160], ['Febrero', 160], ['Marzo', 80]]);
-  await h.paid('Entidad Ejemplo', 100, '2027-06-01'); let b = h.book('Alba'); assert.deepEqual([b.missing, b.ahead], [0, eur(20)]); await h.pay('Alba', 1000, '2027-06-02'); b = h.book('Alba'); assert.deepEqual([b.missing, b.ahead], [eur(60), 0]); assert.deepEqual(inYear(b, '2027'), { due: eur(560), paid: eur(500) });
+test('un pago que no llega deja el mes por pagar con lo que falta, y otro lo completa', async () => {
+  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.pay('Alba', 2000, '2027-01-28'); await h.share('Alba'); await h.paid('Primero', 200, '2027-02-03'); await h.paid('Segundo', 130, '2027-02-20'); await h.tell('Primero', 'Alba', '2027-01-01', '2027-02-01'); assert.deepEqual(h.months('Alba'), [['Enero', 160, 160, 0], ['Febrero', 160, 40, 120]]);
+  await h.tell('Segundo', 'Alba', '2027-02-01'); assert.deepEqual([h.book('Alba').missing, h.pay1('Segundo').due, h.pay1('Segundo').rest], [0, eur(120), eur(10)]); await h.tell('Primero', 'Alba', '2027-01-01', '2027-02-01'); assert.equal(h.pay1('Primero').due, eur(200), 'guardar lo mismo no cambia nada');
+  await h.do(untellPayment(h.model, h.one('Segundo').id)); await h.pay('Alba', 2000, '2027-02-26'); await h.paid('Corto', 100, '2027-03-01'); await assert.rejects(async () => h.tell('Corto', 'Alba', '2027-02-01', '2027-03-01'), /no llega para marzo/); await assert.rejects(async () => h.do(tellPayment(h.model, h.one('Corto').id, null, [])), /de quién es/);
 });
-test('con una categoría común, cada pago va a quien le cuadra y los dudosos se preguntan', async () => {
-  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.pay('Bruno', 1500, '2026-12-30'); await h.pay('Alba', 1900, '2027-01-28'); await h.pay('Bruno', 1550, '2027-01-28'); await h.share('Alba'); await h.share('Bruno');
-  await h.paid('Entidad Ejemplo', 120, '2027-01-05'); await h.paid('Entidad Ejemplo', 160, '2027-01-05'); await h.paid('Entidad Ejemplo', 130, '2027-02-10', undefined, { account: 'Bruno' }); await h.paid('Entidad Ejemplo', 150, '2027-02-11', undefined, { notes: 'Cuota Alba febrero' });
-  assert.deepEqual(h.months('Alba'), [['Enero', 160, 160, 0], ['Febrero', 152, 150, 2]], 'el texto dice de quién es'); assert.deepEqual(h.months('Bruno'), [['Enero', 120, 120, 0], ['Febrero', 124, 0, 124]]);
-  const { payments } = h.review(), bruno = h.book('Bruno').id; assert.deepEqual(payments.map(x => x.t.amount), [eur(-130)], 'el dudoso no cuenta para nadie hasta decirlo'); await h.do(assignPayment(h.model, payments[0].t, bruno)); assert.deepEqual([h.book('Bruno').missing, h.book('Bruno').ahead, h.review().payments], [0, eur(6), []]);
-  await h.do(assignPayment(h.model, payments[0].t, NOT_ONE)); assert.deepEqual([h.book('Bruno').missing, h.review().payments], [eur(124), []]); await h.do(assignPayment(h.model, payments[0].t, '')); assert.equal(h.review().payments.length, 1);
+test('redondear al euro no deja restos, y si cambia el sueldo solo falta la diferencia', async () => {
+  const h = await family(); await h.pay('Alba', 2210, '2027-01-28'); await h.share('Alba'); await h.paid('Redondo', 176, '2027-02-20'); await h.tell('Redondo', 'Alba', '2027-02-01'); assert.deepEqual([h.book('Alba').missing, h.book('Alba').months[0].done], [0, true]);
+  await h.pay('Alba', 1000, '2027-02-05'); assert.equal(h.book('Alba').missing, eur(80.8)); assert.equal(h.pay1('Redondo').due, eur(176));
 });
-test('un gasto sin clasificar que cuadra con un mes se propone, y al aceptarlo recibe la categoría', async () => {
-  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.pay('Alba', 2100, '2027-01-28'); await h.share('Alba'); await h.paid('Entidad Ejemplo', 160, '2027-01-04', null); await h.paid('Tienda', 168, '2027-02-04', 'Ropa'); await h.paid('Quiosco', 12, '2027-02-04', null); await h.paid('Entidad Ejemplo', 168, '2027-02-20', 'Cuotas');
-  const { payments } = h.review(), { id } = h.book('Alba'); assert.deepEqual(payments.map(x => [x.t.amount / 100, x.guess === id]), [[-168, true], [-160, true]], 'ni la tienda, que ya tiene categoría, ni lo que no cuadra'); assert.equal(h.book('Alba').missing, eur(328));
-  for (const { t } of payments) await h.do(assignPayment(h.model, t, id)); assert.equal(h.book('Alba').missing, 0); assert.ok(h.p.getTransactions().filter(t => t.description === 'Entidad Ejemplo').every(t => t.categoryId === h.cat('Cuota mensual')));
-  await h.paid('Entidad Ejemplo', 33, '2027-06-01', null); assert.equal(h.review().payments.length, 1, 'el mismo nombre también se propone, aunque no cuadre');
+test('si el pago baja, se borra o ya no es un gasto, el mes vuelve a faltar', async () => {
+  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.pay('Alba', 2000, '2027-01-28'); await h.share('Alba'); await h.paid('Entidad Ejemplo', 320, '2027-02-03'); await h.tell('Entidad Ejemplo', 'Alba', '2027-01-01', '2027-02-01'); assert.equal(h.book('Alba').missing, 0);
+  const t = h.one('Entidad Ejemplo'); await h.p.save('Transactions', { ...t, amount: eur(-200) }); assert.deepEqual(h.months('Alba').map(m => m[3]), [0, 120]); await h.do(deleteMovement(h.model, t.id)); assert.equal(h.book('Alba').missing, eur(320)); assert.deepEqual(h.pays(), []);
 });
-test('un mes marcado como pagado no se cuenta dos veces cuando llega su pago del banco', async () => {
-  const h = await family('2027-04-02'); await h.pay('Alba', 2000, '2027-02-26'); await h.pay('Alba', 2000, '2027-03-29'); await h.share('Alba'); const { id } = h.book('Alba');
-  await h.do(markPaid(h.model, id, ['2027-04-01'])); assert.deepEqual(h.months('Alba'), [['Marzo', 160, 0, 160], ['Abril', 160, 160, 0]]); await h.paid('Entidad Ejemplo', 160, '2027-04-01'); let b = h.book('Alba'); assert.deepEqual([b.months.map(m => m.missing), b.months[1].marked, b.ahead], [[eur(160), 0], 0, 0], 'es el que se marcó, no el de marzo');
-  await h.do(markPaid(h.model, id, ['2027-03-01'])); b = h.book('Alba'); assert.deepEqual([b.missing, b.ahead], [0, 0]); await h.do(unmarkPaid(h.model, id, '2027-03-01')); assert.equal(h.book('Alba').missing, eur(160)); assert.throws(() => markPaid(h.model, id, []), /al menos un mes/);
-  assert.deepEqual([h.model.result(h.model.current).expense, h.model.accounts[0].balance], [eur(160), eur(9000 + 4000 - 160)], 'marcar no crea movimientos');
+test('propone de quién es cada pago, y se puede cambiar', async () => {
+  const h = await family(); await h.income('Empresa de Alba', 2000, '2027-01-28', 'Sueldo Alba'); await h.income('Empresa de Bruno', 1500, '2027-01-28', 'Sueldo Bruno', { account: 'Bruno' }); await h.share('Alba'); await h.share('Bruno'); const who = d => h.book('Alba').id === h.pay1(d).who ? 'Alba' : h.book('Bruno').id === h.pay1(d).who ? 'Bruno' : null;
+  await h.paid('Uno', 120, '2027-02-05', undefined, { account: 'Bruno' }); await h.paid('Dos', 50, '2027-02-06'); await h.paid('Tres', 50, '2027-02-07', undefined, { notes: 'Aportación de Bruno' }); assert.deepEqual(['Uno', 'Dos', 'Tres'].map(who), ['Bruno', 'Alba', 'Bruno']);
+  await h.tell('Uno', 'Alba', '2027-02-01'); assert.deepEqual([h.book('Alba').missing, h.book('Bruno').missing, who('Uno')], [eur(40), eur(120), 'Alba']); await h.paid('Cuatro', 10, '2027-02-09', undefined, { account: 'Bruno' }); assert.equal(who('Cuatro'), 'Alba', 'vale lo que se dijo de esa cuenta');
+  const g = await family(); await g.pay('Alba', 2000, '2027-01-28'); await g.pay('Bruno', 1500, '2027-01-28'); await g.share('Alba'); await g.share('Bruno'); await g.paid('Dudoso', 50, '2027-02-06'); assert.equal(g.pay1('Dudoso').who, null, 'los dos cobran en la misma cuenta: se pregunta');
 });
-test('con el mismo sueldo cada mes, marcar los antiguos no se come los pagos de los nuevos', async () => {
-  const h = await family(); for (const d of ['2026-12-29', '2027-01-28', '2027-02-26', '2027-03-30']) await h.pay('Alba', 2000, d); await h.share('Alba'); const { id } = h.book('Alba'); await h.do(markPaid(h.model, id, ['2027-01-01', '2027-02-01'])); await h.paid('Entidad Ejemplo', 160, '2027-03-04');
-  assert.deepEqual(h.months('Alba').map(m => m[3]), [0, 0, 0, 160]); await h.paid('Entidad Ejemplo', 160, '2027-04-04'); await h.paid('Entidad Ejemplo', 160, '2027-05-04'); const b = h.book('Alba'); assert.deepEqual([b.missing, b.ahead, b.months.map(m => m.marked)], [0, 0, [0, 0, 0, 0].map((x, i) => i === 1 ? eur(160) : x)], 'si aparece el de un mes marcado, ocupa su sitio');
+test('un mes se puede marcar como pagado sin movimiento, y quitar la marca', async () => {
+  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.pay('Alba', 2000, '2027-01-28'); await h.share('Alba'); const { id } = h.book('Alba'), before = h.p.getTransactions().length; await h.do(markPaid(h.model, id, '2027-01-01')); assert.deepEqual([h.months('Alba').map(m => m[3]), h.p.getTransactions().length], [[0, 160], before]); assert.throws(() => markPaid(h.model, id, '2027-01-01'), /ya está pagado/);
+  await h.do(unmarkPaid(h.model, id, '2027-01-01')); assert.equal(h.book('Alba').missing, eur(320)); await h.paid('Parte', 100, '2027-02-01'); await h.tell('Parte', 'Alba', '2027-01-01'); await h.do(markPaid(h.model, id, '2027-01-01')); assert.deepEqual([h.book('Alba').months[0].marked, h.book('Alba').missing], [eur(60), eur(160)]);
 });
-test('se puede decir de qué mes es un pago, y el que se anota desde un mes es suyo aunque no cuadre', async () => {
-  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.pay('Alba', 2100, '2027-01-28'); await h.share('Alba'); await h.paid('Entidad Ejemplo', 100, '2027-02-03'); const { id } = h.book('Alba'); assert.deepEqual(h.months('Alba').map(m => m[3]), [60, 168]);
-  await h.do(assignPayment(h.model, h.one('Entidad Ejemplo'), id, '2027-02-01')); assert.deepEqual(h.months('Alba').map(m => m[3]), [160, 68]);
-  const changes = saveMovement(h.model, { type: 'expense', amount: eur(150), accountId: h.p.getAccounts()[0].id, date: '2027-03-01', budgetDate: '2027-03-01', posted: true, description: 'Nuevo', categoryId: h.cat('Cuota mensual') }); await h.do([...changes, ...pinNew(h.model, { id, from: '2027-01-01' }, changes)]); assert.deepEqual(h.months('Alba').map(m => m[3]), [10, 68]);
-  await h.do(deleteMovement(h.model, h.one('Nuevo').id)); assert.deepEqual(h.months('Alba').map(m => m[3]), [160, 68], 'al borrarlo vuelve a faltar');
+test('el pago que se anota desde un mes es suyo, y lo que sobra son ofrendas', async () => {
+  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.pay('Alba', 2100, '2027-01-28'); await h.share('Alba'); const { id } = h.book('Alba');
+  const add = async (description, amount, from) => { const changes = saveMovement(h.model, { type: 'expense', amount: eur(amount), accountId: h.p.getAccounts()[0].id, date: '2027-03-01', budgetDate: '2027-03-01', posted: true, description, categoryId: h.cat('Cuota mensual') }); await h.do([...changes, ...pinNew(h.model, { id, from }, changes)]); };
+  await add('Nuevo', 180, '2027-02-01'); assert.deepEqual([h.months('Alba').map(m => m[3]), h.pay1('Nuevo').rest], [[160, 0], eur(12)]); await add('Corto', 100, '2027-01-01'); assert.deepEqual(h.months('Alba').map(m => m[3]), [60, 0]);
 });
-test('una devolución del banco anula su pago', async () => {
-  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.share('Alba'); await h.paid('Entidad Ejemplo', 160, '2027-01-04'); assert.equal(h.book('Alba').missing, 0); await h.paid('Entidad Ejemplo devuelto', 160, '2027-01-06', 'Cuota mensual', { refund: true }); assert.equal(h.book('Alba').missing, eur(160)); await h.paid('Entidad Ejemplo', 160, '2027-01-09'); assert.deepEqual([h.book('Alba').missing, h.book('Alba').ahead], [0, 0]);
+test('un registro de antes no enseña nada pendiente hasta elegir el mes, y sus marcas dejan de contar', async () => {
+  const h = await family(); for (const d of ['2026-12-29', '2027-01-28', '2027-02-26']) await h.pay('Alba', 2000, d); await h.paid('Entidad Ejemplo', 160, '2027-02-20'); const old = { name: 'Alba', rate: 800, incomes: [h.cat('Sueldo Alba')], category: h.cat('Cuota mensual'), from: '2027-01-01' };
+  await h.do([['cuota:a', JSON.stringify(old)], ['cuota-fuera:a:2027-02-01', '16000 2027-03-01'], [`cuota-pago:${h.one('Entidad Ejemplo').id}`, 'a 2027-01-01']].map(([key, value]) => ({ table: 'Config', op: 'create', record: { key, value } }))); let b = h.book('Alba'); assert.deepEqual([b.ready, b.missing, h.pays()], [false, 0, []]);
+  assert.throws(() => startDues(h.model, new Map([['a', '']])), /desde qué mes empieza Alba/); await h.do(startDues(h.model, new Map([['a', '2027-02-01']]))); b = h.book('Alba'); assert.deepEqual([b.ready, h.months('Alba')], [true, [['Febrero', 160, 0, 160], ['Marzo', 160, 0, 160]]], 'enero queda cerrado'); assert.equal(h.pay1('Entidad Ejemplo').told, false);
+  await h.do(removeDue(h.model, 'a')); assert.deepEqual(h.p.list('Config').filter(c => c.key.startsWith('cuota')), []);
+});
+test('al retrasar el mes de inicio, lo dicho de los meses cerrados se conserva', async () => {
+  const h = await family(); for (const d of ['2026-12-29', '2027-01-28']) await h.pay('Alba', 2000, d); await h.share('Alba'); await h.paid('Entidad Ejemplo', 320, '2027-02-20'); await h.tell('Entidad Ejemplo', 'Alba', '2027-01-01', '2027-02-01'); const { id } = h.book('Alba'); await h.share('Alba', { id, from: '2027-02-01' });
+  const p = h.pay1('Entidad Ejemplo'); assert.deepEqual([p.due, p.rest, p.parts[0].month, h.book('Alba').missing], [eur(320), 0, null, 0]); await h.tell('Entidad Ejemplo', 'Alba'); assert.deepEqual([h.pay1('Entidad Ejemplo').due, h.book('Alba').missing], [eur(160), eur(160)]);
+});
+test('una devolución se ve, pero no cambia nada sola', async () => {
+  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.share('Alba'); await h.paid('Entidad Ejemplo', 160, '2027-01-04'); await h.tell('Entidad Ejemplo', 'Alba', '2027-01-01'); await h.paid('Devuelto', 160, '2027-01-06', 'Cuota mensual', { refund: true }); assert.deepEqual([h.book('Alba').missing, h.pay1('Devuelto').amount, h.pay1('Devuelto').told], [0, eur(-160), false]);
 });
 test('un sueldo guardado solo en la categoría principal se avisa, porque no dice de quién es', async () => {
-  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.income('Empresa', 900, '2027-02-26', 'Sueldo'); await h.income('Nómina extra', 300, '2027-02-10', null); await h.income('Venta', 30, '2027-02-10', null); await h.pay('Bruno', 900, '2027-02-26'); assert.deepEqual(h.review(), { payments: [], incomes: [] }); await h.share('Alba');
-  assert.deepEqual(h.review().incomes.map(t => t.description), ['Empresa', 'Nómina extra'], 'el de Bruno se dejó fuera a propósito'); await h.share('Alba', { id: h.book('Alba').id, incomes: [h.cat('Sueldo'), h.cat('Sueldo Alba')] }); assert.deepEqual(h.review().incomes.map(t => t.description), ['Nómina extra']); assert.deepEqual(h.book('Alba').incomes, [h.cat('Sueldo')]);
+  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.income('Empresa', 900, '2027-02-26', 'Sueldo'); await h.income('Nómina extra', 300, '2027-02-10', null); await h.income('Venta', 30, '2027-02-10', null); await h.pay('Bruno', 900, '2027-02-26'); assert.deepEqual(h.stray(), []); await h.share('Alba');
+  assert.deepEqual(h.stray(), ['Empresa', 'Nómina extra'], 'el de Bruno se dejó fuera a propósito'); await h.share('Alba', { id: h.book('Alba').id, incomes: [h.cat('Sueldo'), h.cat('Sueldo Alba')] }); assert.deepEqual(h.stray(), ['Nómina extra']); assert.deepEqual(h.book('Alba').incomes, [h.cat('Sueldo')]);
 });
 test('lo que se configura se comprueba, y se puede cambiar o quitar', async () => {
   const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); assert.deepEqual(['10', '7,5 %', '0.25', '100', '0', '101', '5,555', 'x', '-3'].map(parseRate), [1000, 750, 25, 10000, null, null, null, null, null]); assert.deepEqual([1000, 750, 25].map(formatRate), ['10 %', '7,5 %', '0,25 %']);
   await assert.rejects(async () => h.share(''), /de quién/); await assert.rejects(async () => h.share('Alba', { rate: null }), /porcentaje/); await assert.rejects(async () => h.share('Alba', { incomes: [] }), /al menos un ingreso/); await assert.rejects(async () => h.share('Alba', { category: '' }), /categoría de los pagos/);
   await h.share('Alba'); await assert.rejects(async () => h.share('alba'), /Ya hay/); await assert.rejects(async () => h.share('Bruno', { incomes: [h.cat('Sueldo')] }), /ya cuenta para Alba/); const { id } = h.book('Alba'); await h.share('Alba', { id, rate: 1000 }); assert.equal(h.book('Alba').missing, eur(200)); assert.equal(h.p.list('Config').filter(c => c.key.startsWith('cuota:')).length, 1);
-  await h.paid('Entidad Ejemplo', 50, '2027-01-04'); await h.do(assignPayment(h.model, h.one('Entidad Ejemplo'), id)); await h.do(markPaid(h.model, id, ['2027-01-01'])); await h.do(removeDue(h.model, id)); assert.deepEqual(h.p.list('Config').filter(c => c.key.startsWith('parte')), []); assert.equal(h.one('Entidad Ejemplo').amount, eur(-50));
+  await h.paid('Entidad Ejemplo', 50, '2027-01-04'); await h.tell('Entidad Ejemplo', 'Alba', '2027-01-01'); await h.do(markPaid(h.model, id, '2027-01-01')); await h.do(removeDue(h.model, id)); assert.deepEqual(h.p.list('Config').filter(c => c.key.startsWith('cuota')), []); assert.equal(h.one('Entidad Ejemplo').amount, eur(-50));
   await h.do([{ table: 'Config', op: 'create', record: { key: 'cuota:roto', value: 'x{' } }]); assert.deepEqual(dueBooks(h.model).list, [], 'una fila estropeada no rompe nada');
 });
 test('al unir categorías se conserva, y no se borra una que se está usando', async () => {
   const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.share('Alba'); assert.throws(() => deleteCategory(h.model, h.cat('Cuota mensual')), /parte del sueldo de Alba/);
   await h.do(joinCategories(h.model, h.cat('Cuota mensual'), h.cat('Otras cuotas'))); assert.equal(h.book('Alba').category, h.cat('Otras cuotas')); await h.share('Bruno', { category: h.cat('Otras cuotas') }); assert.throws(() => joinCategories(h.model, h.cat('Sueldo Alba'), h.cat('Sueldo Bruno')), /personas distintas/);
 });
-test('un mes cerrado no se toca: el pago se reconoce sin cambiarle la categoría', async () => {
-  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.paid('Entidad Ejemplo', 160, '2027-01-04', null); await h.share('Alba'); await closePeriod(h.p, h.model, 0); await closePeriod(h.p, h.model, 1); const [{ t }] = h.review().payments; await h.do(assignPayment(h.model, t, h.book('Alba').id)); assert.deepEqual([h.book('Alba').missing, h.one('Entidad Ejemplo').categoryId, h.model.drifted(1)], [0, null, false]);
+test('en un mes cerrado también se puede decir qué incluye un pago, sin tocar el movimiento', async () => {
+  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.paid('Entidad Ejemplo', 160, '2027-01-04'); await h.share('Alba'); await closePeriod(h.p, h.model, 0); await closePeriod(h.p, h.model, 1); await h.tell('Entidad Ejemplo', 'Alba', '2027-01-01'); assert.deepEqual([h.book('Alba').missing, h.one('Entidad Ejemplo').amount, h.model.drifted(1)], [0, eur(-160), false]);
 });
 test('con un ciclo propio, los meses son los del ciclo y lo marcado se conserva por su fecha', async () => {
   const h = await family(); await h.do(savePeriodType(h.p.list('Config'), { type: 'customCycle', startDay: 28 })); await h.pay('Alba', 2000, '2027-01-28'); await h.pay('Alba', 1000, '2027-02-26'); await h.share('Alba'); assert.deepEqual(h.book('Alba').months.map(m => [m.period.from, m.due]), [['2027-01-28', eur(160)], ['2027-02-28', eur(80)]]);
 });
-test('de un pago dividido solo cuenta la parte de su categoría', async () => {
-  const h = await family(), split = (amount, date, main, parts, more = {}) => h.do(saveMovement(h.model, { type: 'expense', amount: eur(amount), accountId: h.account('Común'), date, budgetDate: date, posted: true, description: 'Pago conjunto', categoryId: main && h.cat(main), parts: parts.map(([name, a], key) => ({ key, categoryId: h.cat(name), amount: eur(a) })), ...more }));
-  await h.pay('Alba', 2000, '2026-12-29'); await h.pay('Bruno', 1500, '2026-12-30'); await h.pay('Alba', 2100, '2027-01-28'); await h.share('Alba'); await h.share('Bruno', { category: h.cat('Otras cuotas') });
-  // Un solo pago con lo de las dos personas y algo más: cada una se queda con lo suyo.
-  await split(300, '2027-01-04', 'Ocio', [['Cuota mensual', 160], ['Otras cuotas', 120]]); assert.deepEqual([h.book('Alba').months[0].done, h.book('Alba').missing, h.book('Alba').ahead, h.book('Bruno').missing, h.book('Bruno').ahead], [true, eur(168), 0, 0, 0]); assert.equal(h.book('Alba').payments[0].amount, eur(160)); assert.deepEqual(h.review().payments, []);
-  // Decir de quién es no cambia cuánto cuenta, y la parte de la otra persona sigue siendo suya.
-  const t = h.one('Pago conjunto'); await h.do(assignPayment(h.model, t, h.book('Alba').id, '2027-02-01')); assert.deepEqual([h.book('Alba').missing, h.book('Alba').months[1].paid, h.book('Bruno').missing], [eur(168), eur(160), 0]);
-  await h.do(assignPayment(h.model, t, '')); await split(50, '2027-02-05', 'Ocio', [['Cuota mensual', 20]], { refund: true, description: 'Devuelto' }); assert.equal(h.book('Alba').missing, eur(188), 'de la devolución, también solo su parte');
+test('de un pago dividido solo cuenta la parte de esas categorías', async () => {
+  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.share('Alba'); await h.do(saveMovement(h.model, { type: 'expense', amount: eur(300), accountId: h.account('Común'), date: '2027-01-04', budgetDate: '2027-01-04', posted: true, description: 'Pago conjunto', categoryId: h.cat('Ocio'), parts: [{ key: 0, categoryId: h.cat('Cuota mensual'), amount: eur(180) }] }));
+  assert.equal(h.pay1('Pago conjunto').amount, eur(180)); await h.tell('Pago conjunto', 'Alba', '2027-01-01'); assert.deepEqual([h.pay1('Pago conjunto').rest, h.book('Alba').missing], [eur(20), 0]);
 });
-test('de un pago dividido se propone la parte sin concretar, y al asignarlo solo cuenta esa', async () => {
-  const h = await family(); await h.pay('Alba', 2000, '2026-12-29'); await h.share('Alba'); await h.do(saveMovement(h.model, { type: 'expense', amount: eur(200), accountId: h.account('Común'), date: '2027-01-04', budgetDate: '2027-01-04', posted: true, description: 'Pago conjunto', categoryId: h.cat('Cuotas'), parts: [{ key: 0, categoryId: h.cat('Ocio'), amount: eur(40) }] }));
-  const [x, ...more] = h.review().payments; assert.deepEqual([x.t.description, x.amount, x.guess, more.length], ['Pago conjunto', eur(160), h.book('Alba').id, 0]); await h.do(assignPayment(h.model, x.t, x.guess)); assert.deepEqual([h.book('Alba').missing, h.book('Alba').ahead, h.one('Pago conjunto').categoryId], [0, 0, h.cat('Cuota mensual')]);
-});
-test('pase lo que pase, cada céntimo pagado está en un mes, adelantado, sin asignar o devuelto', async () => {
+test('pase lo que pase, cada céntimo de un pago está en un mes o en ofrendas', async () => {
   let seed = 7; const any = n => (seed = seed * 48271 % 2147483647) % n, day = m => `2027-0${m}-${String(1 + any(28)).padStart(2, '0')}`;
-  for (let round = 0; round < 12; round++) {
-    const h = await family(); await h.share('Alba'); await h.share('Bruno'); let paid = 0;
-    for (let m = 1; m <= 5; m++) { await h.pay('Alba', 1000 + any(3) * 50, day(m)); await h.pay('Bruno', 1000 + any(3) * 50, day(m)); for (let k = any(3); k; k--) { const n = [80, 84, 88, 160, 7 + any(90)][any(5)]; await h.paid('Entidad Ejemplo', n, day(m), undefined, { notes: ['', 'Alba', 'Bruno'][any(3)] }); } if (!any(3)) await h.paid('Devuelto', 80, day(m), undefined, { refund: true }); }
-    for (const b of dueBooks(h.model).list) if (b.missing && any(2)) await h.do(markPaid(h.model, b.id, [b.months.find(m => m.missing).period.from]));
-    const { list, ask, counted } = dueBooks(h.model); paid = h.p.getTransactions().filter(t => counted.has(t.id)).reduce((n, t) => n - t.amount, 0); const all = list.flatMap(b => b.payments), used = all.flatMap(p => p.to).reduce((n, x) => n + x.amount, 0), left = [...all, ...ask].reduce((n, p) => n + p.left, 0), back = [...all, ...ask].reduce((n, p) => n + p.amount - p.left - p.to.reduce((k, x) => k + x.amount, 0), 0);
-    const seen = new Set([...all, ...ask].map(p => p.t.id)), gone = h.p.getTransactions().filter(t => counted.has(t.id) && !seen.has(t.id)).reduce((n, t) => n - t.amount, 0), refunds = h.p.getTransactions().filter(t => t.type === 'expense' && t.amount > 0).reduce((n, t) => n + t.amount, 0);
-    assert.equal(used + left + back + gone, paid); assert.ok(back >= 0 && back + gone <= refunds, 'solo desaparece de las listas lo que se devolvió'); for (const b of list) { assert.equal(b.ahead > 0 && b.missing > 0, false, 'no puede faltar y sobrar a la vez'); for (const m of b.months) assert.ok(m.missing >= 0 && m.marked >= 0 && m.paid + m.marked <= m.due + 99, 'ningún mes recibe de más'); }
+  for (let round = 0; round < 8; round++) {
+    const h = await family(); await h.share('Alba'); await h.share('Bruno'); for (let m = 1; m <= 5; m++) { await h.pay('Alba', 1000 + any(3) * 50, day(m)); await h.pay('Bruno', 1000 + any(3) * 50, day(m)); await h.paid(`P${m}`, [80, 84, 160, 400, 7 + any(90)][any(5)], day(m)); }
+    for (let k = 0; k < 8; k++) { const { list, payments } = dueBooks(h.model), b = list[any(2)], p = payments[any(payments.length)], months = b.months.filter(m => (m.missing || p.parts.some(x => x.month === m)) && any(2)).map(m => m.period.from); try { await h.do(tellPayment(h.model, p.t.id, b.id, months)); } catch (e) { assert.match(e.message, /no llega/); } }
+    const { list, payments } = dueBooks(h.model); for (const p of payments) assert.equal(p.parts.reduce((n, x) => n + x.amount, 0) + p.rest, p.amount); for (const b of list) for (const m of b.months) assert.ok(m.missing >= 0 && m.paid <= m.due, 'ningún mes recibe de más');
   }
-});
-test('un pago de varios meses que llega después de marcarlos no se cuenta dos veces', async () => {
-  const h = await family('2027-06-28'); for (const d of ['2026-12-29', '2027-01-28', '2027-02-26', '2027-03-30', '2027-04-29', '2027-05-28', '2027-06-27']) await h.pay('Alba', 2000, d); await h.share('Alba'); const { id } = h.book('Alba'), all = h.book('Alba').months.map(m => m.period.from);
-  await h.do(markPaid(h.model, id, all.slice(0, 6))); assert.equal(h.book('Alba').missing, eur(160), 'falta julio'); await h.paid('Entidad Ejemplo', 500, '2027-06-17'); const b = h.book('Alba');
-  assert.deepEqual([b.missing, b.ahead], [eur(160), 0]); assert.deepEqual(b.months.map(m => [m.paid / 100, m.marked / 100]), [[0, 160], [0, 160], [20, 140], [160, 0], [160, 0], [160, 0], [0, 0]]);
-  await h.do(keepMarks(h.model, id, all.slice(0, 3), [all[0]])); assert.equal(h.book('Alba').missing, eur(160), 'el pago cubre antes los que ya no están marcados');
-});
-test('un pago adelantado posterior a las marcas sigue siendo adelantado', async () => {
-  const h = await family(); for (const d of ['2027-04-29', '2027-05-28']) await h.pay('Alba', 2000, d); await h.share('Alba'); const { id } = h.book('Alba'); await h.do(markPaid(h.model, id, ['2027-05-01', '2027-06-01'])); await h.do(h.p.list('Config').filter(c => c.key.startsWith('cuota-fuera:')).map(c => ({ table: 'Config', op: 'update', record: { ...c, value: `${eur(160)} 2027-06-02` } }))); await h.paid('Entidad Ejemplo', 300, '2027-06-15'); assert.equal(h.book('Alba').ahead, eur(300));
 });

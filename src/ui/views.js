@@ -15,7 +15,7 @@ import { importView } from './import.js';
 import { notedView } from './noted.js';
 import { sortingView } from './sorting.js';
 import { statementsView } from './statements.js';
-import { duesView, dueText, dueTitle } from './dues.js';
+import { duesView, dueText } from './dues.js';
 import { tripsView, tripText } from './trips.js';
 import { getMode } from './theme.js';
 import { countOf } from './inbox.js';
@@ -25,7 +25,7 @@ import { mailboxSection } from './mailbox.js';
 const MENU = [
   ['', [['inicio', 'Inicio', 'daily'], ['movimientos', 'Movimientos', 'daily'], ['planificacion', 'Planificación', 'daily']]],
   ['Vuestro dinero', [['cuentas', 'Cuentas'], ['inversiones', 'Inversiones'], ['extractos', 'Extractos'], ['importar', 'Importar del banco']]],
-  ['En qué se va', [['presupuestos', 'Presupuestos'], ['viajes', 'Viajes'], ['cuotas', 'Parte del sueldo'], ['informes', 'Informes']]],
+  ['En qué se va', [['presupuestos', 'Presupuestos'], ['viajes', 'Viajes'], ['cuotas', 'Donaciones'], ['informes', 'Informes']]],
   ['Ajustes', [['categorias', 'Categorías'], ['configuracion', 'Configuración']]]
 ];
 const COLORS = { cuentas: '#7cc7ff', inversiones: '#c3a6ff', extractos: '#ffd84d', importar: '#6fe0a0', presupuestos: '#8be28b', viajes: '#19c3b2', cuotas: '#ff9ad5', informes: '#ffbe5c' };
@@ -60,13 +60,11 @@ function settingsView(s) {
     <section><h2>Documento</h2><ul class="set"><li><div><h3>Copia de seguridad</h3><p class="dim">Descarga todo, con su historial. El archivo no va cifrado: guárdalo en un lugar privado.</p></div>${button('Descargar', 'export')}</li><li><div><h3>Cambiar de documento</h3><p class="dim">El actual sigue en Google Drive</p></div>${button('Cambiar', 'change')}</li></ul></section>
     <section><h2>Este dispositivo</h2><ul class="set"><li><div><h3>Copia de las cuentas</h3><p class="dim">${keeps() ? `Con los datos ${asOf(s.provider.loadedAt)}. Sirve para abrir la app sin esperar a Google. No va cifrada: la puede ver quien use este dispositivo desbloqueado.` : 'No se guarda. Cada vez que abras la app habrá que entrar con Google.'}</p></div>${keeps() ? button('Borrar', 'copy-off', { aria: 'Borrar la copia de las cuentas' }) : button('Guardar', 'copy-on', { aria: 'Guardar una copia de las cuentas' })}</li><li><div><h3>${s.user.email}</h3><p class="dim">Al cerrar la sesión se borran de aquí la copia y la cuenta. El documento sigue en Google Drive.</p></div>${button('Cerrar sesión', 'out')}</li><li><div><h3>Desvincular la app</h3><p class="dim">Retira el permiso concedido en Google</p></div>${button('Desvincular', 'revoke')}</li></ul></section></div></div>`;
 }
-/** La parte del sueldo se llama como la categoría de sus pagos. */
-const called = (s, k, t) => k === 'cuotas' ? dueTitle(s) : t;
-const moreView = s => html`${top('Más')}<div class="sheet">${MENU.map(([title, list]) => [title, list.filter(([, , daily]) => !daily)]).filter(([, list]) => list.length).map(([title, list]) => html`<section class="menu"><h2>${title}</h2><ul>${list.map(([k, t]) => html`<li><a href="#${k}"><span class="tile" style="--t:${COLORS[k] ?? TINT.interna}">${icon(k)}</span><span>${called(s, k, t)}</span></a></li>`)}</ul></section>`)}</div>`;
+const moreView = s => html`${top('Más')}<div class="sheet">${MENU.map(([title, list]) => [title, list.filter(([, , daily]) => !daily)]).filter(([, list]) => list.length).map(([title, list]) => html`<section class="menu"><h2>${title}</h2><ul>${list.map(([k, t]) => html`<li><a href="#${k}"><span class="tile" style="--t:${COLORS[k] ?? TINT.interna}">${icon(k)}</span><span>${t}</span></a></li>`)}</ul></section>`)}</div>`;
 export const VIEWS = { ...MONTH_VIEWS, ...PLAN_VIEWS, ...ACCOUNT_VIEWS, configuracion: settingsView, mas: moreView, categorias: categoriesView, importar: importView, asignar: sortingView, anotado: notedView, extractos: statementsView, cuotas: duesView, viajes: tripsView };
 /** Asignar categorías y repasar lo anotado no tienen sitio propio en el menú: forman parte de Movimientos. Abajo, en el móvil, Importar e Inversiones tampoco. */
 const place = view => view === 'asignar' || view === 'anotado' ? 'movimientos' : view, below = view => view === 'inversiones' || view === 'importar' ? 'movimientos' : place(view);
 
-export const navigation = (view, s) => MENU.map(([title, list]) => html`<div class="part">${title && html`<p>${title}</p>`}${list.map(([k, t]) => html`<a href="#${k}" ${k === place(view) ? html`aria-current="page"` : ''}>${icon(k)}${called(s, k, t)}</a>`)}</div>`);
+export const navigation = (view, s) => MENU.map(([title, list]) => html`<div class="part">${title && html`<p>${title}</p>`}${list.map(([k, t]) => html`<a href="#${k}" ${k === place(view) ? html`aria-current="page"` : ''}>${icon(k)}${t}</a>`)}</div>`);
 export const tabs = (view, canEdit) => { const at = ['inicio', 'movimientos', 'planificacion'].includes(below(view)) ? below(view) : 'mas', tab = (k, t) => html`<a href="#${k}" ${k === at ? html`aria-current="page"` : ''}>${icon(k)}${t}</a>`; return html`${tab('inicio', 'Inicio')}${tab('movimientos', 'Movimientos')}${canEdit && html`<button type="button" class="add" data-do="add"><span>${icon('plus')}</span>Añadir</button>`}${tab('planificacion', 'Planes')}${tab('mas', 'Más')}`; };
 export const reauth = (email, problem = '') => html`<h2 id="auth-t">Falta el permiso de Google</h2><p>Hace falta para guardar y para traer lo nuevo, y dura más o menos una hora. Continúa con ${email} y seguirás donde estabas, sin perder lo escrito.</p><p class="neg" role="alert" id="auth-error">${problem}</p><div class="acts"><button class="btn main" data-auth="go">Continuar con Google</button><button class="btn" data-auth="no">Ahora no</button></div>`;

@@ -51,7 +51,7 @@ export function setAutomatic(model, { id, name }, { category, monthly }) {
   const { data } = model, tree = categoryTree(data.categories), now = model.past.at(-1), on = model.solo.get(id) ?? { category: null, monthly: 0 }; category ||= null;
   if (on.category === category && on.monthly === monthly) return []; assertOpen(model, model.today);
   const other = category && [...model.solo].find(([x, s]) => x !== id && s.category === category); if (other) throw new AppError(`«${tree.label(category)}» ya la paga la reserva «${data.reserves.find(r => r.id === other[0])?.name}».`, { at: 'pays' });
-  if (monthly === DUE && !(category && readDues(data).some(b => tree.within(category, b.category)))) throw new AppError('Para apartar según el sueldo, elige la categoría de los pagos que pusiste en «Parte del sueldo».', { at: 'pays' });
+  if (monthly === DUE && !(category && readDues(data).some(b => tree.within(category, b.category)))) throw new AppError('Para apartar según el sueldo, elige la categoría de los pagos que pusiste en «Donaciones».', { at: 'pays' });
   const mine = model.autos.filter(m => m.reserveId === id && m.date >= now.from && m.date <= now.to), given = mine.filter(m => m.kind === 'contribution' && !m.back), stops = [...(on.monthly && !monthly ? given : []), ...(on.category && on.category !== category ? mine.filter(m => m.kind === 'use' || m.back) : [])];
   // Lo apartado a mano este mes antes de activarla cuenta como hecho. Lo que se aparte después es de más.
   const hand = data.reserveMovements.filter(m => m.reserveId === id && m.kind === 'contribution' && m.source === 'period' && m.date >= now.from && m.date <= now.to).reduce((n, m) => n + m.amount, 0), same = readSteps(data.configRows).get(id)?.find(x => x.from === now.from), done = !monthly ? 0 : on.monthly ? same?.done ?? 0 : hand;
@@ -63,10 +63,10 @@ export function setAutomatic(model, { id, name }, { category, monthly }) {
 /** Que se aparten solas, desde este mes, las que hoy hay que apartar a mano. */
 export const contributeAlways = model => pendingContributions(model).flatMap(({ reserveId }) => { const r = model.data.reserves.find(x => x.id === reserveId); return setAutomatic(model, r, { category: model.solo.get(r.id)?.category ?? null, monthly: r.monthlyAmount }); });
 
-/** Al cambiar la configuración de otra cosa, lo que una reserva ya había apartado según ella se queda como estaba. rows: la configuración nueva. */
+/** Al cambiar la configuración de otra cosa, lo que una reserva ya había apartado y pagado según ella se queda como estaba. rows: la configuración nueva. */
 export function keepApart(model, rows) {
-  const key = m => `${m.reserveId} ${m.date}`, given = list => list.filter(m => m.kind === 'contribution' && !m.back), after = new Map(given(autosWith(model, rows)).map(m => [key(m), m.amount]));
-  return settled(given(model.autos).map(m => ({ ...m, amount: m.amount - (after.get(key(m)) ?? 0) })).filter(m => m.amount > 0));
+  const key = m => `${m.reserveId} ${m.date}`, given = list => list.filter(m => m.kind === 'contribution' && !m.back), then = autosWith(model, rows), after = new Map(given(then).map(m => [key(m), m.amount])), still = new Map(then.filter(m => m.kind === 'use').map(m => [m.id, m.amount]));
+  return settled(given(model.autos).map(m => ({ ...m, amount: m.amount - (after.get(key(m)) ?? 0) })).filter(m => m.amount > 0).concat(model.autos.filter(m => m.kind === 'use' && (still.get(m.id) ?? 0) < m.amount)));
 }
 
 /** La reserva que paga o ha pagado sola los gastos de una categoría, para no borrarla sin avisar. */

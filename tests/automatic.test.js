@@ -1,7 +1,7 @@
 // Reservas que apartan su dinero y pagan solas. Personas, importes y categorías inventados.
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { MemoryProvider } from '../src/data/memory.js'; import { newId } from '../src/data/schema.js'; import { buildModel, readData } from '../src/domain/model.js'; import { DUE } from '../src/domain/automatic.js'; import { breakdown } from '../src/domain/breakdown.js';
-import { deleteMovement, reserveBalance, saveMovement } from '../src/usecases/movements.js'; import { contribute, contributeAll, contributeAlways, pendingContributions, release, saveReserve } from '../src/usecases/reserves.js'; import { closePeriod } from '../src/usecases/closing.js'; import { deleteCategory, joinCategories, saveCategory } from '../src/usecases/categories.js'; import { removeDue, saveDue } from '../src/usecases/dues.js';
+import { deleteMovement, reserveBalance, saveMovement } from '../src/usecases/movements.js'; import { contribute, contributeAll, contributeAlways, pendingContributions, release, saveReserve } from '../src/usecases/reserves.js'; import { closePeriod } from '../src/usecases/closing.js'; import { deleteCategory, joinCategories, saveCategory } from '../src/usecases/categories.js'; import { removeDue, saveDue, tellPayment } from '../src/usecases/dues.js';
 
 const eur = c => Math.round(c * 100);
 async function family(today = '2027-03-17') {
@@ -12,6 +12,7 @@ async function family(today = '2027-03-17') {
   for (const [name, parent] of [['Cuotas'], ['Cuota mensual', 'Cuotas']]) await h.do(saveCategory(h.model, { id: newId(), name, kind: 'expense', parentId: parent ? h.cat(parent) : null }));
   h.move = (type, description, amount, date, category, more = {}) => h.do(saveMovement(h.model, { type, amount: eur(amount), accountId: h.main, date, budgetDate: date, posted: true, description, categoryId: category && h.cat(category), ...more })); h.spend = (...a) => h.move('expense', ...a);
   h.reserve = async (name, { category = null, monthly = 0, initial = 0 } = {}) => { const id = newId(); await h.do(saveReserve(h.model, { id, name, status: 'active', monthlyAmount: Number.isInteger(monthly) ? monthly || null : null }, eur(initial), { category: category && h.cat(category), monthly })); return id; };
+  h.tell = (n, ...months) => h.do(tellPayment(h.model, h.one(n).id, 'alba', months));
   h.edit = (id, auto, more = {}) => h.do(saveReserve(h.model, { ...p.get('Reserves', id), ...more }, 0, auto));
   return h;
 }
@@ -52,14 +53,15 @@ test('un gasto fijo previsto de su categoría no compromete el mes', async () =>
   const [o] = h.now.due; await h.do(saveMovement(h.model, { ...o, id: undefined, amount: eur(170), date: '2027-03-05', posted: true, reserveId: 'auto' })); assert.deepEqual([h.now.committed, h.now.reserved, h.now.available], [0, 0, eur(-70)]);
 });
 test('según el sueldo: aparta lo que toca y un pago de varios meses sale de la reserva', async () => {
-  const h = await family('2027-01-20'); await h.do(saveDue(h.model, { id: 'alba', name: 'Alba', rate: 800, incomes: [h.cat('Sueldo')], category: h.cat('Cuota mensual'), from: '2027-01-01' })); await assert.rejects(async () => h.reserve('Ropa', { category: 'Ropa', monthly: DUE }), /Parte del sueldo/);
+  const h = await family('2027-01-20'); await h.do(saveDue(h.model, { id: 'alba', name: 'Alba', rate: 800, incomes: [h.cat('Sueldo')], category: h.cat('Cuota mensual'), from: '2027-01-01' })); await assert.rejects(async () => h.reserve('Ropa', { category: 'Ropa', monthly: DUE }), /Donaciones/);
   const id = await h.reserve('Cuotas', { category: 'Cuotas', monthly: DUE }); assert.equal(h.jar(id), 0); for (const [i, n] of [1000, 2000, 1500, 1000, 1000].entries()) { h.at(`2027-0${i + 1}-20`); await h.move('income', `Sueldo ${i}`, n, `2027-0${i + 1}-02`, 'Sueldo'); }
-  assert.equal(h.jar(id), 520); assert.equal(h.now.available, eur(1000 - 80)); await h.spend('Cinco meses', 520, '2027-05-20', 'Cuota mensual'); assert.equal(h.jar(id), 0); assert.equal(h.now.available, eur(920), 'el mes solo lleva lo suyo');
+  assert.equal(h.jar(id), 520); assert.equal(h.now.available, eur(1000 - 80)); await h.spend('Cinco meses', 560, '2027-05-20', 'Cuotas'); assert.deepEqual([h.jar(id), h.now.available], [520, eur(1000 - 80 - 560)], 'nada sale de la reserva hasta decir qué incluye');
+  await h.tell('Cinco meses', ...[1, 2, 3, 4, 5].map(m => `2027-0${m}-01`)); assert.equal(h.jar(id), 0); assert.equal(h.now.available, eur(880), 'el mes solo lleva lo suyo y las ofrendas'); assert.ok(h.now);
   h.at('2027-06-20'); await h.do(contribute(h.model, { reserveId: id, amount: eur(5), source: 'period' })); await h.move('income', 'Sueldo 6', 1000, '2027-06-02', 'Sueldo'); await h.do(removeDue(h.model, 'alba')); assert.equal(h.jar(id), 85, 'al quitar el registro se queda lo apartado'); assert.ok(h.now);
 });
 test('lo adelantado con dinero del mes no se aparta otra vez', async () => {
   const h = await family('2027-01-20'); await h.do(saveDue(h.model, { id: 'alba', name: 'Alba', rate: 1000, incomes: [h.cat('Sueldo')], category: h.cat('Cuota mensual'), from: '2027-01-01' })); const id = await h.reserve('Cuotas', { category: 'Cuota mensual', monthly: DUE });
-  await h.move('income', 'Uno', 1000, '2027-01-02', 'Sueldo'); await h.spend('Dos meses', 200, '2027-01-10', 'Cuota mensual'); assert.equal(h.jar(id), 0); h.at('2027-02-20'); await h.move('income', 'Dos', 1000, '2027-02-02', 'Sueldo'); assert.equal(h.jar(id), 0); h.at('2027-03-20'); await h.move('income', 'Tres', 1000, '2027-03-02', 'Sueldo'); assert.equal(h.jar(id), 100); assert.ok(h.now);
+  await h.move('income', 'Uno', 1000, '2027-01-02', 'Sueldo'); await h.spend('Dos meses', 200, '2027-01-10', 'Cuota mensual'); assert.equal(h.jar(id), 100); h.at('2027-02-20'); await h.move('income', 'Dos', 1000, '2027-02-02', 'Sueldo'); assert.equal(h.jar(id), 200); await h.tell('Dos meses', '2027-01-01', '2027-02-01'); assert.equal(h.jar(id), 0); h.at('2027-03-20'); await h.move('income', 'Tres', 1000, '2027-03-02', 'Sueldo'); assert.equal(h.jar(id), 100); assert.ok(h.now);
 });
 test('cierres, uniones de categorías y borrado', async () => {
   const h = await family(), id = await h.reserve('Seguros', { category: 'Seguros', monthly: eur(50) }); await h.spend('Seguro', 30, '2027-03-04', 'Seguros'); h.at('2027-04-03'); for (const i of [0, 1, 2]) await closePeriod(h.p, h.model, i); assert.equal(h.model.result(2).reserved, eur(20)); assert.equal(h.jar(id), 70); assert.ok(breakdown(h.model, 2, 'jar-out', id).exact);

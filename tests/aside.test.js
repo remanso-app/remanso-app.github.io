@@ -2,7 +2,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { MemoryProvider } from '../src/data/memory.js'; import { newId } from '../src/data/schema.js'; import { buildModel, readData } from '../src/domain/model.js'; import { accountHistory } from '../src/domain/history.js'; import { breakdown } from '../src/domain/breakdown.js'; import { forecast } from '../src/domain/forecast.js'; import { addDays } from '../src/domain/dates.js';
 import { checkBalance, deleteMovement, reserveBalance, saveMovement } from '../src/usecases/movements.js'; import { saveReserve } from '../src/usecases/reserves.js'; import { closePeriod } from '../src/usecases/closing.js'; import { saveRule } from '../src/usecases/planning.js'; import { joinPair, likelyPairs, moveBetween } from '../src/usecases/transfers.js'; import { unsorted } from '../src/usecases/sorting.js'; import { twins } from '../src/usecases/categories.js'; import { looksOver, newAside, offPlaces, proposeAccounts, rememberGathered, reviewed, SKIP, statementFor, withNew } from '../src/usecases/gathered.js'; import { beginAt, startingAt } from '../src/usecases/starting.js';
-import { asideEffect, bringBack, dependents, setAside } from '../src/usecases/aside.js'; import { importChanges, undoImport } from '../src/usecases/importing.js'; import { planImport } from '../src/import/match.js'; import { dueBooks } from '../src/domain/dues.js'; import { saveDue } from '../src/usecases/dues.js';
+import { asideEffect, bringBack, dependents, setAside } from '../src/usecases/aside.js'; import { importChanges, undoImport } from '../src/usecases/importing.js'; import { planImport } from '../src/import/match.js'; import { dueBooks } from '../src/domain/dues.js'; import { saveDue, tellPayment } from '../src/usecases/dues.js';
 
 const eur = c => c * 100;
 /** Familia ficticia: la cuenta de siempre, con 5.000 €, y otra que ya no se usa, con 1.000 €. */
@@ -110,7 +110,7 @@ test('traer su historial no toca los meses cerrados, y se puede deshacer', async
 });
 test('la parte del sueldo sigue contando lo cobrado y pagado en ella', async () => {
   const h = await family(), pay = h.cat('Sueldo'), gift = h.cat('Otros gastos'); await h.move('income', eur(1000), '2027-02-01', { accountId: h.old, categoryId: pay }); await h.move('income', eur(1000), '2027-03-01', { categoryId: pay }); await h.move('expense', eur(100), '2027-02-05', { categoryId: gift }); await h.do(saveDue(h.model, { id: newId(), name: 'Alba', rate: 1000, incomes: [pay], category: gift, from: '2027-02-01' }));
-  const state = () => dueBooks(h.model).list[0].months.map(m => [m.period.from, m.due, m.paid]), before = state(); assert.deepEqual(before, [['2027-02-01', eur(100), eur(100)], ['2027-03-01', eur(100), 0]]); await h.off(); assert.deepEqual(state(), before);
+  await h.do(tellPayment(h.model, h.p.getTransactions().find(t => t.type === 'expense').id, dueBooks(h.model).list[0].id, ['2027-02-01'])); const state = () => dueBooks(h.model).list[0].months.map(m => [m.period.from, m.due, m.paid]), before = state(); assert.deepEqual(before, [['2027-02-01', eur(100), eur(100)], ['2027-03-01', eur(100), 0]]); await h.off(); assert.deepEqual(state(), before);
 });
 test('la igualdad se mantiene en casos al azar con cuentas desactivadas', async () => {
   let seed = 7; const rnd = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
